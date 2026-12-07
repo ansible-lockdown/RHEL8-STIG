@@ -507,6 +507,15 @@
     - RHEL-08-040120
     - RHEL-08-040121
     - RHEL-08-040122
+    - CCI-001764
+    - NIST800-53R4_CM-7
+    - SRG-OS-000368-GPOS-00154
+    - SV-230508r958804_rule
+    - SV-230509r958804_rule
+    - SV-230510r958804_rule
+    - V-230508
+    - V-230509
+    - V-230510
   vars:
     warn_control_id: "MEDIUM | RHEL-08-040120-040122"
   block:
@@ -1058,12 +1067,24 @@
     - SV-230527r1017288_rule
     - V-230527
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '(?i)^#?\s*RekeyLimit'
-    line: 'RekeyLimit 1G 1h'
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-040161 | PATCH | RHEL 8 must force a frequent session key renegotiation for SSH connections to the server. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*RekeyLimit(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!1G\ 1h[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-040161 | PATCH | RHEL 8 must force a frequent session key renegotiation for SSH connections to the server. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'RekeyLimit 1G 1h'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-040180 | PATCH | The debug-shell systemd service must be disabled on RHEL 8."
   when:
@@ -2220,12 +2241,24 @@
     - SV-230555r1017317_rule
     - V-230555
     - ssh
-  ansible.builtin.replace:
-    path: /etc/ssh/sshd_config
-    regexp: '(?i)^#?\s*X11Forwarding yes'
-    replace: X11Forwarding no
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-040340 | PATCH | RHEL 8 remote X connections for interactive users must be disabled unless to fulfill documented and validated mission requirements. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*X11Forwarding(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!no[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-040340 | PATCH | RHEL 8 remote X connections for interactive users must be disabled unless to fulfill documented and validated mission requirements. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'X11Forwarding no'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-040341 | PATCH | The RHEL 8 SSH daemon must prevent remote hosts from connecting to the proxy display."
   when:
@@ -2240,11 +2273,24 @@
     - SV-230556r1017318_rule
     - V-230556
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '(?i)^#?\s*X11UseLocalhost'
-    line: 'X11UseLocalhost yes'
-    validate: '/usr/sbin/sshd -T -f %s'
+  notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-040341 | PATCH | The RHEL 8 SSH daemon must prevent remote hosts from connecting to the proxy display. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*X11UseLocalhost(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!yes[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-040341 | PATCH | The RHEL 8 SSH daemon must prevent remote hosts from connecting to the proxy display. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'X11UseLocalhost yes'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-040350 | PATCH | If the Trivial File Transfer Protocol (TFTP) server is required, the RHEL 8 TFTP daemon must be configured to operate in secure mode."
   when:

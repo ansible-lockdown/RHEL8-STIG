@@ -2,6 +2,87 @@
 
 ## Based on STIG V2R8
 
+### 2026 December - Audit binary syver 0.16.0, role fixes
+
+- **The audit binary is now syver v0.16.0, replacing goss v0.5.0.** [syver](https://github.com/krameff/syver)
+  is the signed continuation of the krameff goss fork and reads the same goss audit content
+  unchanged. `audit_bin_version` pins the v0.16.0 release and its published checksums, `audit_bin`
+  is now `/usr/local/bin/syver`, and the download URL lowercases the architecture to match syver's
+  asset names. `audit_bin_url` is now built from the new `audit_bin_release_url`. A full audit run
+  gives the same result for every test under syver v0.16.0 as under goss v0.5.0
+- **`audit_bin_verify_signature` (default false) verifies the release before the download.** It
+  fetches the release `SHA256SUMS`, its signature and the signing key from `audit_bin_release_url`,
+  verifies the signature with gpg from the base OS against `audit_bin_signing_key_fingerprint`, and
+  checks that the signed file lists the pinned checksum. gpg 2.2 on RHEL 8 verifies the Ed25519
+  release key, including under the FIPS crypto policy; a host booted in FIPS mode is untested
+- **The sshd settings could stay non-compliant in `sshd_config` while the play reported them set.**
+  The fourteen tasks that write a value there (RHEL-08-010040, RHEL-08-010200, RHEL-08-010201,
+  RHEL-08-010500, RHEL-08-010520 to RHEL-08-010522, RHEL-08-010550, RHEL-08-010830, RHEL-08-020330,
+  RHEL-08-020350, RHEL-08-040161, RHEL-08-040340 and RHEL-08-040341) each had one of these gaps:
+  - `lineinfile` rewrites only the last line its pattern matches, and the pattern also matched
+    the commented defaults, so an earlier active line kept its value, and sshd uses the first one.
+  - Several patterns required a space after the keyword, so `PermitRootLogin=yes` or an indented
+    line was not matched.
+  - RHEL-08-010201's pattern ended in a stray `'`, so it never matched.
+  - A value written at the end of a file that ends in a `Match` block applied only to that block.
+  - RHEL-08-010040 and RHEL-08-040341 changed the file without restarting sshd.
+  - RHEL-08-040340 only changed an existing `X11Forwarding yes` line.
+
+  Each task now first comments out every active line, in the sections that apply to every
+  connection, whose value differs from the one the role sets. That is the lines above the first
+  `Match` block and those after each `Match all`, which prelim counts. It accepts `=` and
+  leading blanks. The task then writes the value before the first other `Match` block, and
+  notifies the sshd restart. A `Match` block's own override is left alone, and a second run
+  changes nothing. On planted files, `sshd -T` now reports all fourteen values compliant where
+  the old tasks left up to four non-compliant or failed
+- **RHEL-08-010120 never found an account to lock.** Its scan was `grep -v ":$6$"` in double
+  quotes, so the shell expanded `$6` and the pattern removed every line; with
+  `rhel8stig_disruption_high` on, no account was locked and the play reported `ok`. It now uses
+  `grep -vF ':$6$'`. The lock skips `root`, `ansible_user` and the `SUDO_USER` running the play,
+  so the role cannot lock out its own connection. The warning names RHEL-08-010120
+- **RHEL-08-010460 removed only `/etc/ssh/shosts.equiv`.** The check text searches the whole file
+  system with `find / -name shosts.equiv`. The task now runs that search and removes every file
+  found, as RHEL-08-010470 already does for `.shosts`
+- **Collected audit output could go missing without a warning, and the `copy` method never
+  worked.** The fetch ran with `changed_when: true` and `failed_when: false`, so a file that was
+  not transferred still reported success and the `FETCH_AUDIT_FILES` warning never fired. The fetch
+  now runs with the play's privilege inside a `block`. Any failed file, including one of the two,
+  raises the warning from `rescue` and the run continues. The `copy` method passed `flat`, which
+  `ansible.builtin.copy` does not accept, and read the source from the controller. It now copies
+  on the managed node with `remote_src`
+- **`defaults/main/main.yml` is laid out by task file, and every setting is described.** After
+  the role-wide sections (metadata, scope and risk, host environment, run behavior, audit, prelim),
+  there is one section per task file in the order `tasks/main.yml` runs them. Each lists its rule
+  toggles in task order, then the settings that file reads, each with what it sets and the STIG
+  limit where there is one. Seven toggles that sat under the wrong CAT heading, such as
+  RHEL-08-010275 and RHEL-08-040010, now sit with their own task file. No variable is renamed, and no
+  value changes; a parsed comparison of the old and new files confirms it, across all 369
+  toggles and 138 settings
+- RHEL-08-010430's task names began with a space, so tools that match the `MEDIUM |` prefix
+  missed the control. The space is removed
+- **The RHEL 8.1 and earlier faillock controls fought over the same lines.** RHEL-08-020010 wrote
+  its `pam_faillock.so preauth` line with two spaces before `fail_interval`, while the six controls
+  sharing that line wrote one, so every run rewrote it twice. RHEL-08-020014's `account` regexp was
+  missing a backslash (`requireds+`) and never matched, and RHEL-08-020016 matched only the role's
+  own column spacing. With RHEL-08-020010 disabled, on authselect-spaced files 020014 added a second
+  `account` line and 020016 added new `preauth` and `authfail` lines beside the old `deny=` ones.
+  All seven now render the same line and match on `\s+`
+- **RHEL-08-020011 and RHEL-08-020013 appended a second setting** to `/etc/security/faillock.conf`
+  when the existing one was written `deny=4` or `#deny = 3`, leaving the old value beside the new.
+  They now use the `(?i)^#?\s*<key>\s*=` form the other `faillock.conf` controls already use
+- **RHEL-08-030610 left custom audit rules files readable by group and others.** The loop's third
+  item was the whole list of files found in `/etc/audit/rules.d/`, so the `file` task received a
+  list as its path, reported `ok`, and changed nothing; only `rules.d/audit.rules` and
+  `auditd.conf` were set. The loop now covers `auditd.conf` and every `*.rules` file in `rules.d`.
+  On planted `0644` files the old task left `custom.rules` and a second rules file unchanged; the
+  new one sets both to `0600`
+- Tags and names now match the V2R8 XCCDF where they did not: 30 tasks gain the second CCI the
+  benchmark lists (for example CCI-004066 on fourteen password controls between RHEL-08-020110 and
+  RHEL-08-020280), the `/dev/shm` missing-mount warning (RHEL-08-040120 to RHEL-08-040122) carries
+  its CCI, SRG, `SV-` and `V-` tags, RHEL-08-010690 its SRG, and RHEL-08-030610 the benchmark's
+  SRG-OS-000063-GPOS-00032. The names of RHEL-08-010379, RHEL-08-010383 and RHEL-08-010384 keep the
+  benchmark's quotes
+
 ### 2026 November - Community Updates
 
 - **Check mode changed the system.** RHEL-08-010020 ran `update-crypto-policies --set` and
