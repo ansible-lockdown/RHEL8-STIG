@@ -19,7 +19,7 @@
       ansible.builtin.lineinfile:
         path: "/etc/pam.d/{{ item }}"
         regexp: ^auth\s+required\s+pam_faillock.so preauth
-        line: "auth       required pam_faillock.so preauth dir={{ rhel8stig_pam_faillock_dir }} silent audit deny={{ rhel8stig_pam_faillock_attempts }}{{ (rhel8stig_pam_faillock_fail_for_root) | ternary(' even_deny_root ',' ') }} fail_interval={{ rhel8stig_pam_faillock_interval }} unlock_time={{ rhel8stig_pam_faillock_unlock_time }}"
+        line: "auth       required pam_faillock.so preauth dir={{ rhel8stig_pam_faillock_dir }} silent audit deny={{ rhel8stig_pam_faillock_attempts }}{{ (rhel8stig_pam_faillock_fail_for_root) | ternary(' even_deny_root ',' ') }}fail_interval={{ rhel8stig_pam_faillock_interval }} unlock_time={{ rhel8stig_pam_faillock_unlock_time }}"
         insertafter: '^auth'
       notify: Restart sssd
       loop:
@@ -64,7 +64,7 @@
     - pamd
   ansible.builtin.lineinfile:
     path: "/etc/security/faillock.conf"
-    regexp: '^deny =|^\# deny ='
+    regexp: (?i)^#?\s*deny\s*=
     line: "deny = {{ rhel8stig_pam_faillock_attempts }}"
 
 - name: "MEDIUM | RHEL-08-020012 | PATCH | RHEL 8 must automatically lock an account when three unsuccessful logon attempts occur during a 15-minute time period."
@@ -131,7 +131,7 @@
     - pamd
   ansible.builtin.lineinfile:
     path: "/etc/security/faillock.conf"
-    regexp: '^fail_interval =|^\# fail_interval ='
+    regexp: (?i)^#?\s*fail_interval\s*=
     line: "fail_interval = {{ rhel8stig_pam_faillock_interval }}"
 
 - name: "MEDIUM | RHEL-08-020014 | PATCH | RHEL 8 must automatically lock an account until the locked account is released by an administrator when three unsuccessful logon attempts occur during a 15-minute time period."
@@ -174,7 +174,7 @@
     - name: "MEDIUM | RHEL-08-020014 | PATCH | RHEL 8 must automatically lock an account until the locked account is released by an administrator when three unsuccessful logon attempts occur during a 15-minute time period. | Set account faillock"
       ansible.builtin.lineinfile:
         path: "/etc/pam.d/{{ item }}"
-        regexp: '^account\s+requireds+pam_faillock.so'
+        regexp: '^account\s+required\s+pam_faillock.so'
         line: 'account    required pam_faillock.so'
         insertbefore: '^account'
       notify: Restart sssd
@@ -219,7 +219,7 @@
     - name: "MEDIUM | RHEL-08-020016 | PATCH | RHEL 8 must ensure account lockouts persist.| Set preauth" # noqa: jinja[spacing]
       ansible.builtin.lineinfile:
         path: "/etc/pam.d/{{ item }}"
-        regexp: '^auth       required pam_faillock.so preauth'
+        regexp: '^auth\s+required\s+pam_faillock.so preauth'
         line: "auth       required pam_faillock.so preauth dir={{ rhel8stig_pam_faillock_dir }} silent audit deny={{ rhel8stig_pam_faillock_attempts }}{{ ( rhel8stig_pam_faillock_fail_for_root ) | ternary(' even_deny_root ',' ') }}fail_interval={{ rhel8stig_pam_faillock_interval }} unlock_time={{ rhel8stig_pam_faillock_unlock_time }}"
         insertafter: '^auth'
       notify: Restart sssd
@@ -230,7 +230,7 @@
     - name: "MEDIUM | RHEL-08-020016 | PATCH | RHEL 8 must ensure account lockouts persist. | Set authfail"
       ansible.builtin.lineinfile:
         path: "/etc/pam.d/{{ item }}"
-        regexp: '^auth       required pam_faillock.so authfail'
+        regexp: '^auth\s+required\s+pam_faillock.so authfail'
         line: 'auth       required pam_faillock.so authfail dir={{ rhel8stig_pam_faillock_dir }} unlock_time={{ rhel8stig_pam_faillock_unlock_time }}'
         insertafter: '^auth'
       notify: Restart sssd
@@ -241,7 +241,7 @@
     - name: "MEDIUM | RHEL-08-020016 | PATCH | RHEL 8 must ensure account lockouts persist. | Set account faillock"
       ansible.builtin.lineinfile:
         path: "/etc/pam.d/{{ item }}"
-        regexp: '^account    required pam_faillock.so'
+        regexp: '^account\s+required\s+pam_faillock.so'
         line: 'account    required pam_faillock.so'
         insertafter: '^account'
       notify: Restart sssd
@@ -990,6 +990,7 @@
     - RHEL-08-020110
     - CAT2
     - CCI-000192
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000069-GPOS-00037
     - SV-230357r1017169_rule
@@ -1010,6 +1011,7 @@
     - RHEL-08-020120
     - CAT2
     - CCI-000193
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000070-GPOS-00038
     - SV-230358r1017170_rule
@@ -1037,6 +1039,7 @@
     - RHEL-08-020130
     - CAT2
     - CCI-000194
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000071-GPOS-00039
     - SV-230359r1017171_rule
@@ -1049,6 +1052,7 @@
     - RHEL-08-020140
     - CAT2
     - CCI-000195
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000072-GPOS-00040
     - SV-230360r1017172_rule
@@ -1069,6 +1073,7 @@
     - RHEL-08-020150
     - CAT2
     - CCI-000195
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000072-GPOS-00040
     - SV-230361r1017173_rule
@@ -1089,6 +1094,7 @@
     - RHEL-08-020160
     - CAT2
     - CCI-000195
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000072-GPOS-00040
     - SV-230362r1017174_rule
@@ -1109,6 +1115,7 @@
     - RHEL-08-020170
     - CAT2
     - CCI-000195
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000072-GPOS-00040
     - SV-230363r1017175_rule
@@ -1129,6 +1136,7 @@
     - RHEL-08-020180
     - CAT2
     - CCI-000198
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000075-GPOS-00043
     - SV-230364r1017176_rule
@@ -1158,6 +1166,7 @@
     - RHEL-08-020190
     - CAT2
     - CCI-000198
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000075-GPOS-00043
     - SV-230365r1017177_rule
@@ -1174,6 +1183,7 @@
     - RHEL-08-020200
     - CAT2
     - CCI-000199
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000076-GPOS-00044
     - SV-230366r1038967_rule
@@ -1192,6 +1202,7 @@
     - RHEL-08-020210
     - CAT2
     - CCI-000199
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000076-GPOS-00044
     - SV-230367r1038967_rule
@@ -1222,6 +1233,7 @@
     - RHEL-08-020230
     - CAT2
     - CCI-000205
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000078-GPOS-00046
     - SV-230369r1017181_rule
@@ -1242,6 +1254,7 @@
     - RHEL-08-020231
     - CAT2
     - CCI-000205
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000078-GPOS-00046
     - SV-230370r1017182_rule
@@ -1386,6 +1399,7 @@
     - RHEL-08-020260
     - CAT2
     - CCI-000795
+    - CCI-003627
     - NIST800-53R4_IA-4
     - SRG-OS-000118-GPOS-00060
     - SV-230373r1017185_rule
@@ -1449,6 +1463,7 @@
     - RHEL-08-020280
     - CAT2
     - CCI-001619
+    - CCI-004066
     - NIST800-53R4_IA-5
     - SRG-OS-000266-GPOS-00101
     - SV-230375r1017187_rule
@@ -1563,12 +1578,24 @@
     - SV-230382r1069309_rule
     - V-230382
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '(?i)^#?\s*PrintLastLog (yes|no)'
-    line: 'PrintLastLog yes'
-    validate: /usr/sbin/sshd -t -f %s
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-020350 | PATCH | RHEL 8 must display the date and time of the last successful account logon upon an SSH logon. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*PrintLastLog(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!yes[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-020350 | PATCH | RHEL 8 must display the date and time of the last successful account logon upon an SSH logon. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'PrintLastLog yes'
+        validate: /usr/sbin/sshd -t -f %s
 
 - name: "MEDIUM | RHEL-08-020351 | PATCH | RHEL 8 must define default permissions for all authenticated users in such a way that the user can only read and modify their own files."
   when: rhel8stig_020351

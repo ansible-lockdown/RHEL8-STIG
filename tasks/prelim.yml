@@ -357,6 +357,20 @@
       changed_when: true
       notify: Clean up ssh host key
 
+- name: PRELIM | SSH | Count Match all lines in sshd_config
+  when: rhel8stig_ssh_required
+  tags: always
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -ciE
+      - '^[[:blank:]]*match[[:blank:]]+all[[:blank:]]*$'
+      - /etc/ssh/sshd_config
+  changed_when: false
+  failed_when: prelim_sshd_match_all.rc > 1
+  check_mode: false
+  register: prelim_sshd_match_all
+
 - name: "PRELIM | RHEL-08-010770 | AUDIT | Find ini files for interactive users."
   when:
     - rhel8stig_stig_interactive_homedir_results is defined

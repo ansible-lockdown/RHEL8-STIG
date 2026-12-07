@@ -1330,7 +1330,7 @@
     - CAT2
     - CCI-000171
     - NIST800-53R4_AU-12
-    - SRG-OS-000256-GPOS-00097
+    - SRG-OS-000063-GPOS-00032
     - SV-230471r1208750_rule
     - V-230471
     - permissions
@@ -1354,10 +1354,7 @@
         group: root
       failed_when: discovered_custom_audit_rules_permissions.state not in '[ file, absent ]'
       register: discovered_custom_audit_rules_permissions
-      loop:
-        - /etc/audit/rules.d/audit.rules
-        - /etc/audit/auditd.conf
-        - "{{ discovered_custom_audit_rules.files | map(attribute='path') | list }}"
+      loop: "{{ ['/etc/audit/auditd.conf'] + discovered_custom_audit_rules.files | map(attribute='path') | list }}"
 
 - name: "MEDIUM | RHEL-08-030620 | PATCH | RHEL 8 audit tools must have a mode of 0755 or less permissive."
   when: rhel8stig_030620
@@ -1655,6 +1652,7 @@
     - RHEL-08-030740
     - CAT2
     - CCI-001891
+    - CCI-004923
     - NIST800-53R4_AU-8
     - SRG-OS-000355-GPOS-00143
     - SRG-OS-000356-GPOS-00144

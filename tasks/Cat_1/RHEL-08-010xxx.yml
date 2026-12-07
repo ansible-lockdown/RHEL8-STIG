@@ -231,6 +231,7 @@
     - RHEL-08-010370
     - CAT1
     - CCI-001749
+    - CCI-003992
     - NIST800-53R4_CM-5
     - SRG-OS-000366-GPOS-00153
     - SV-230264r1017377_rule
@@ -262,6 +263,7 @@
     - RHEL-08-010371
     - CAT1
     - CCI-001749
+    - CCI-003992
     - NIST800-53R4_CM-5
     - SRG-OS-000366-GPOS-00153
     - SV-230265r1208742_rule
@@ -283,9 +285,20 @@
     - SV-230283r1017094_rule
     - V-230283
     - shosts
-  ansible.builtin.file:
-    path: /etc/ssh/shosts.equiv
-    state: absent
+  block:
+    - name: "HIGH | RHEL-08-010460 | AUDIT | There must be no shosts.equiv files on the RHEL 8 operating system. | Find shosts.equiv files"
+      ansible.builtin.command: find / -name shosts.equiv
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_shosts_equiv_list.rc not in [ 0, 1 ]
+      register: discovered_shosts_equiv_list
+
+    - name: "HIGH | RHEL-08-010460 | PATCH | There must be no shosts.equiv files on the RHEL 8 operating system. | Remove shosts.equiv files"
+      when: discovered_shosts_equiv_list.stdout | length > 0
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ discovered_shosts_equiv_list.stdout_lines }}"
 
 - name: "HIGH | RHEL-08-010470 | PATCH | There must be no .shosts files on the RHEL 8 operating system."
   when: rhel8stig_010470

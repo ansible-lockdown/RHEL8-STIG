@@ -14,12 +14,24 @@
     - SV-230380r1069308_rule
     - V-230380
     - disruption_high
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*PermitEmptyPasswords
-    line: 'PermitEmptyPasswords no'
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "HIGH | RHEL-08-020330 | PATCH | RHEL 8 must not allow accounts configured with blank or null passwords. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*PermitEmptyPasswords(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!no[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "HIGH | RHEL-08-020330 | PATCH | RHEL 8 must not allow accounts configured with blank or null passwords. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'PermitEmptyPasswords no'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "HIGH | RHEL-08-020331 | PATCH | RHEL 8 must not allow blank or null passwords in the system-auth file."
   when: rhel8stig_020331
