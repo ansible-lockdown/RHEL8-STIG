@@ -15,6 +15,14 @@ rhel8stig_sysctl_reload: "{{ not system_is_container }}"
 # Allow automated discovery of UIDs
 discover_int_uid: true
 
+# Sections of sshd_config that apply to every connection: the lines above the first Match block,
+# and the lines after each "Match all". The sshd Remove conflicting tasks pass these to replace as
+# after/before, once per section, so a Match block that overrides a setting is left alone
+rhel8stig_sshd_global_after: '(?mi)\A'
+rhel8stig_sshd_global_skip: '(?:.*?^[ \t]*match[ \t]+all[ \t]*$)'
+rhel8stig_sshd_global_before: '(?:^[ \t]*match[ \t]+(?!all(?:[ \t]|$))|\Z)'
+rhel8stig_sshd_global_sections: "{{ range((prelim_sshd_match_all.stdout_lines | default(['0']) | map('int') | max) + 1) | list }}"
+
 # Used to control warning summary
 warn_control_list: ""
 warn_count: 0

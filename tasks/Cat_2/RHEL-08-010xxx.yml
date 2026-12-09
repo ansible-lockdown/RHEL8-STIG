@@ -14,7 +14,7 @@
     name: "*"
     state: latest
 
-- name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages."
+- name: "MEDIUM | RHEL-08-010019 | AUDIT | RHEL 8 must ensure cryptographic verification of vendor software packages."
   when:
     - not system_is_ec2
     - rhel8stig_010019
@@ -22,6 +22,7 @@
     - RHEL-08-010019
     - CAT2
     - CCI-001749
+    - CCI-003992
     - NIST800-53R4_CM-5
     - SRG-OS-000366-GPOS-00153
     - SV-256973r1017373_rule
@@ -29,7 +30,7 @@
   vars:
     warn_control_id: "MEDIUM | RHEL-08-010019"
   block:
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | find keys"
+    - name: "MEDIUM | RHEL-08-010019 | AUDIT | RHEL 8 must ensure cryptographic verification of vendor software packages. | find keys"
       ansible.builtin.shell: |
         set -o pipefail
         rpm -qa | grep {{ os_gpg_key_pubkey_name }}
@@ -40,7 +41,7 @@
       failed_when: false
       register: discovered_os_installed_pub_keys
 
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | query keys"
+    - name: "MEDIUM | RHEL-08-010019 | AUDIT | RHEL 8 must ensure cryptographic verification of vendor software packages. | query keys"
       when: discovered_os_installed_pub_keys.rc == 0
       ansible.builtin.shell: |
         set -o pipefail
@@ -52,14 +53,14 @@
       failed_when: false
       register: discovered_os_gpg_key_check
 
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
+    - name: "MEDIUM | RHEL-08-010019 | WARN | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
       when:
         - discovered_os_installed_pub_keys.rc == 1 or
           discovered_os_gpg_key_check.rc == 1
       ansible.builtin.debug:
         msg: "Warning!! Installed GPG Keys do not meet expected values or expected keys are not installed"
 
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
+    - name: "MEDIUM | RHEL-08-010019 | WARN | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
       when:
         - discovered_os_installed_pub_keys.rc == 1 or
           discovered_os_gpg_key_check.rc == 1
@@ -79,11 +80,24 @@
     - SRG-OS-000228-GPOS-00088
     - SV-230225r1184236_rule
     - V-230225
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*Banner
-    line: 'Banner /etc/issue'
-    validate: '/usr/sbin/sshd -T -f %s'
+  notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010040 | PATCH | RHEL 8 must display the Standard Mandatory DoD Notice and Consent Banner before granting local or remote access to the system via a ssh logon. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*Banner(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!/etc/issue[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010040 | PATCH | RHEL 8 must display the Standard Mandatory DoD Notice and Consent Banner before granting local or remote access to the system via a ssh logon. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'Banner /etc/issue'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010049 | PATCH | RHEL 8 must display a banner before granting local or remote access to the system via a graphical user logon."
   when: rhel8stig_010049
@@ -239,6 +253,7 @@
     - RHEL-08-010110
     - CAT2
     - CCI-000196
+    - CCI-004062
     - NIST800-53R4_IA-5
     - SRG-OS-000073-GPOS-00041
     - SV-230231r1017050_rule
@@ -258,6 +273,7 @@
     - RHEL-08-010120
     - CAT2
     - CCI-000196
+    - CCI-004062
     - NIST800-53R4_IA-5
     - SRG-OS-000073-GPOS-00041
     - SV-230232r1208739_rule
@@ -269,7 +285,7 @@
     - name: "MEDIUM | RHEL-08-010120 | AUDIT | RHEL 8 must employ FIPS 140-3-approved cryptographic hashing algorithms for all stored passwords. | Get user accounts not using FIPS 140-2 hashing"
       ansible.builtin.shell: |
         set -o pipefail
-        cat /etc/shadow | grep -v "*" | grep -v "!" | grep -v ":$6$" | cut -f1 -d:
+        cat /etc/shadow | grep -v "*" | grep -v "!" | grep -vF ':$6$' | cut -f1 -d:
       args:
         executable: "{{ rhel8stig_shell_executable }}"
       changed_when: false
@@ -282,6 +298,9 @@
       when:
         - discovered_non_fips_hashed_accounts.stdout | length > 0
         - rhel8stig_disruption_high
+        - item != 'root'
+        - item != (ansible_user | default(''))
+        - item != (ansible_facts['env']['SUDO_USER'] | default(''))
       ansible.builtin.command: "passwd -l {{ item }}"
       changed_when: true
       loop: "{{ discovered_non_fips_hashed_accounts.stdout_lines }}"
@@ -292,7 +311,7 @@
         - discovered_non_fips_hashed_accounts.stdout | length > 0
       ansible.builtin.debug:
         msg:
-          - "WARNING!! The following accounts do not have FIPS 140-2 hashing. Please review the accounts and correct to conform to control 010120 of the RHEL8 STIG"
+          - "WARNING!! The following accounts do not have FIPS 140-2 hashing. Please review the accounts and correct to conform to RHEL-08-010120 of the RHEL 8 STIG"
           - "{{ discovered_non_fips_hashed_accounts.stdout_lines }}"
 
     - name: "MEDIUM | RHEL-08-010120 | AUDIT | RHEL 8 must employ FIPS 140-3-approved cryptographic hashing algorithms for all stored passwords. | Message out user accounts"
@@ -308,6 +327,7 @@
     - RHEL-08-010130
     - CAT2
     - CCI-000196
+    - CCI-004062
     - NIST800-53R4_IA-5
     - SRG-OS-000073-GPOS-00041
     - SV-230233r1044790_rule
@@ -543,12 +563,24 @@
     - SV-230244r1069300_rule
     - V-230244
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*ClientAliveCountMax.*
-    line: ClientAliveCountMax 1
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010200 | PATCH | RHEL 8 must be configured so that all network connections associated with SSH traffic terminate after becoming unresponsive. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*ClientAliveCountMax(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!1[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010200 | PATCH | RHEL 8 must be configured so that all network connections associated with SSH traffic terminate after becoming unresponsive. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'ClientAliveCountMax 1'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010201 | PATCH | RHEL 8 must be configured so that all network connections associated with SSH traffic are terminated after 10 minutes of becoming unresponsive."
   when:
@@ -565,12 +597,24 @@
     - SV-244525r1017331_rule
     - V-244525
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*ClientAliveInterval.*'
-    line: "ClientAliveInterval {{ rhel8stig_ssh_session_timeout }}"
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010201 | PATCH | RHEL 8 must be configured so that all network connections associated with SSH traffic are terminated after 10 minutes of becoming unresponsive. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*ClientAliveInterval(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!{{ rhel8stig_ssh_session_timeout | string | regex_escape }}[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010201 | PATCH | RHEL 8 must be configured so that all network connections associated with SSH traffic are terminated after 10 minutes of becoming unresponsive. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: "ClientAliveInterval {{ rhel8stig_ssh_session_timeout }}"
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010210 | PATCH | The RHEL 8 /var/log/messages file must have mode 0640 or less permissive."
   when: rhel8stig_010210
@@ -724,7 +768,7 @@
       loop_control:
         label: "{{ item }}"
 
-- name: "MEDIUM | RHEL-08-010320 | PATCH | RHEL 8 system commands must be group-owned by root or a system account."
+- name: "MEDIUM | RHEL-08-010320 | AUDIT | RHEL 8 system commands must be group-owned by root or a system account."
   when: rhel8stig_010320
   tags:
     - RHEL-08-010320
@@ -914,7 +958,7 @@
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 
-- name: "MEDIUM | RHEL-08-010351 | PATCH | RHEL 8 library directories must be group-owned by root or a system account."
+- name: "MEDIUM | RHEL-08-010351 | AUDIT | RHEL 8 library directories must be group-owned by root or a system account."
   when: rhel8stig_010351
   tags:
     - RHEL-08-010351
@@ -1023,6 +1067,7 @@
     - RHEL-08-010372
     - CAT2
     - CCI-001749
+    - CCI-003992
     - NIST800-53R4_CM-5
     - SRG-OS-000366-GPOS-00153
     - SV-230266r1184246_rule
@@ -1149,7 +1194,7 @@
         sysctl_set: true
         sysctl_file: "{{ rhel8stig_sysctl_file }}"
 
-- name: "MEDIUM | RHEL-08-010379 | PATCH | RHEL 8 must specify the default include directory for the /etc/sudoers file."
+- name: MEDIUM | RHEL-08-010379 | PATCH | RHEL 8 must specify the default "include" directory for the /etc/sudoers file.
   when: rhel8stig_010379
   tags:
     - RHEL-08-010379
@@ -1174,6 +1219,7 @@
     - RHEL-08-010380
     - CAT2
     - CCI-002038
+    - CCI-004895
     - NIST800-53R4_IA-11
     - SRG-OS-000373-GPOS-00156
     - SV-230271r1101896_rule
@@ -1193,6 +1239,7 @@
     - RHEL-08-010381
     - CAT2
     - CCI-002038
+    - CCI-004895
     - NIST800-53R4_IA-11
     - SRG-OS-000373-GPOS-00156
     - SRG-OS-000373-GPOS-00157
@@ -1249,7 +1296,7 @@
         validate: '/usr/sbin/visudo -cf %s'
       loop: "{{ discovered_sudoers_all.stdout_lines }}"
 
-- name: "MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using sudo."
+- name: MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using "sudo".
   when:
     - rhel8stig_010383
     - rhel8stig_disruption_high
@@ -1263,7 +1310,7 @@
     - V-237642
     - sudo
   block:
-    - name: "MEDIUM | RHEL-08-010383 | AUDIT | RHEL 8 must use the invoking user's password for privilege escalation when using sudo. | Get privilege escalation"
+    - name: MEDIUM | RHEL-08-010383 | AUDIT | RHEL 8 must use the invoking user's password for privilege escalation when using "sudo". | Get privilege escalation
       ansible.builtin.shell: |
         set -o pipefail
         egrep -is '(!rootpw|!targetpw|!runaspw)' /etc/sudoers /etc/sudoers.d/* | grep -v '#' | cut -d ':' -f1 | sort --uniq
@@ -1274,7 +1321,7 @@
       failed_when: false
       register: discovered_sudo_priv_escalation
 
-    - name: "MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using sudo. | Set privilege escalation for no findings"
+    - name: MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using "sudo". | Set privilege escalation for no findings
       when: discovered_sudo_priv_escalation.stdout | length == 0
       ansible.builtin.lineinfile:
         path: /etc/sudoers
@@ -1285,7 +1332,7 @@
         - Defaults !rootpw
         - Defaults !runaspw
 
-    - name: "MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using sudo. | Set privilege escalation for targetpw with findings"
+    - name: MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using "sudo". | Set privilege escalation for targetpw with findings
       when: discovered_sudo_priv_escalation.stdout | length > 0
       ansible.builtin.lineinfile:
         path: "{{ item }}"
@@ -1294,7 +1341,7 @@
         validate: '/usr/sbin/visudo -cf %s'
       loop: "{{ discovered_sudo_priv_escalation.stdout_lines }}"
 
-    - name: "MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using sudo. | Set privilege escalation for rootpw with findings"
+    - name: MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using "sudo". | Set privilege escalation for rootpw with findings
       when: discovered_sudo_priv_escalation.stdout | length > 0
       ansible.builtin.lineinfile:
         path: "{{ item }}"
@@ -1303,7 +1350,7 @@
         validate: '/usr/sbin/visudo -cf %s'
       loop: "{{ discovered_sudo_priv_escalation.stdout_lines }}"
 
-    - name: "MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using sudo. | Set privilege escalation for runaspw with findings"
+    - name: MEDIUM | RHEL-08-010383 | PATCH | RHEL 8 must use the invoking user's password for privilege escalation when using "sudo". | Set privilege escalation for runaspw with findings
       when: discovered_sudo_priv_escalation.stdout | length > 0
       ansible.builtin.lineinfile:
         path: "{{ item }}"
@@ -1312,7 +1359,7 @@
         validate: '/usr/sbin/visudo -cf %s'
       loop: "{{ discovered_sudo_priv_escalation.stdout_lines }}"
 
-- name: "MEDIUM | RHEL-08-010384 | PATCH | RHEL 8 must require re-authentication when using the sudo command."
+- name: MEDIUM | RHEL-08-010384 | PATCH | RHEL 8 must require re-authentication when using the "sudo" command.
   when:
     - rhel8stig_010384
     - rhel8stig_disruption_high
@@ -1320,13 +1367,14 @@
     - RHEL-08-010384
     - CAT2
     - CCI-002038
+    - CCI-004895
     - NIST800-53R4_IA-11
     - SRG-OS-000373-GPOS-00156
     - SV-237643r1050789_rule
     - V-237643
     - sudo
   block:
-    - name: "MEDIUM | RHEL-08-010384 | AUDIT | RHEL 8 must require re-authentication when using the sudo command. | Get files with timeout set"
+    - name: MEDIUM | RHEL-08-010384 | AUDIT | RHEL 8 must require re-authentication when using the "sudo" command. | Get files with timeout set
       ansible.builtin.shell: |
         set -o pipefail
         grep -is 'timestamp_timeout' /etc/sudoers /etc/sudoers.d/* | cut -d":" -f1 | uniq | sort
@@ -1337,7 +1385,7 @@
       failed_when: false
       register: discovered_sudo_timeout_files
 
-    - name: "MEDIUM | RHEL-08-010384 | PATCH | RHEL 8 must require re-authentication when using the sudo command. | Set value if no results"
+    - name: MEDIUM | RHEL-08-010384 | PATCH | RHEL 8 must require re-authentication when using the "sudo" command. | Set value if no results
       when: discovered_sudo_timeout_files.stdout | length == 0
       ansible.builtin.lineinfile:
         path: /etc/sudoers
@@ -1345,7 +1393,7 @@
         line: "Defaults timestamp_timeout={{ rhel8stig_sudo_timestamp_timeout }}"
         validate: '/usr/sbin/visudo -cf %s'
 
-    - name: "MEDIUM | RHEL-08-010384 | PATCH | RHEL 8 must require re-authentication when using the sudo command. | Set value if has results"
+    - name: MEDIUM | RHEL-08-010384 | PATCH | RHEL 8 must require re-authentication when using the "sudo" command. | Set value if has results
       when: discovered_sudo_timeout_files.stdout | length > 0
       ansible.builtin.lineinfile:
         path: "{{ item }}"
@@ -1360,6 +1408,7 @@
     - RHEL-08-010385
     - CAT2
     - CCI-002038
+    - CCI-004895
     - NIST800-53R4_IA-11
     - SRG-OS-000373-GPOS-00156
     - SRG-OS-000373-GPOS-00157
@@ -1377,6 +1426,7 @@
     - RHEL-08-010390
     - CAT2
     - CCI-001948
+    - CCI-004046
     - NIST800-53R4_CM-6
     - SRG-OS-000375-GPOS-00160
     - SV-230273r1017381_rule
@@ -1394,6 +1444,7 @@
     - RHEL-08-010400
     - CAT2
     - CCI-001948
+    - CCI-004046
     - NIST800-53R4_IA-2
     - SRG-OS-000375-GPOS-00160
     - SRG-OS-000377-GPOS-00162
@@ -1560,7 +1611,7 @@
         - Make grub2 config
         - Change_requires_reboot
 
-- name: " MEDIUM | RHEL-08-010430 | PATCH | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution."
+- name: "MEDIUM | RHEL-08-010430 | PATCH | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution."
   when: rhel8stig_010430
   tags:
     - RHEL-08-010430
@@ -1572,7 +1623,7 @@
     - V-230280
     - sysctl
   block:
-    - name: " MEDIUM | RHEL-08-010430 | AUDIT | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution. | Find conflicting instances"
+    - name: "MEDIUM | RHEL-08-010430 | AUDIT | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution. | Find conflicting instances"
       ansible.builtin.shell: |
         set -o pipefail
         grep -rs "kernel.randomize_va_space = [^2]" /run/sysctl.d/*.conf /usr/local/lib/sysctl.d/*.conf /usr/lib/sysctl.d/*.conf /lib/sysctl.d/*.conf /etc/sysctl.conf /etc/sysctl.d/*.conf | cut -d':' -f1
@@ -1583,7 +1634,7 @@
       failed_when: false
       register: discovered_aslr_conflicting_settings
 
-    - name: " MEDIUM | RHEL-08-010430 | PATCH | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution. | Remove conflicting instances"
+    - name: "MEDIUM | RHEL-08-010430 | PATCH | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution. | Remove conflicting instances"
       when:
         - discovered_aslr_conflicting_settings.stdout | length > 0
         - "item != rhel8stig_sysctl_file"
@@ -1593,7 +1644,7 @@
         state: absent
       loop: "{{ discovered_aslr_conflicting_settings.stdout_lines }}"
 
-    - name: " MEDIUM | RHEL-08-010430 | PATCH | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution. | Use template to create file"
+    - name: "MEDIUM | RHEL-08-010430 | PATCH | RHEL 8 must implement address space layout randomization (ASLR) to protect its memory from unauthorized code execution. | Use template to create file"
       ansible.posix.sysctl:
         name: kernel.randomize_va_space
         value: 2
@@ -1722,12 +1773,24 @@
     - SV-230288r1069301_rule
     - V-230288
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*StrictModes
-    line: 'StrictModes yes'
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010500 | PATCH | The RHEL 8 SSH daemon must perform strict mode checking of home directory configuration files. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*StrictModes(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!yes[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010500 | PATCH | The RHEL 8 SSH daemon must perform strict mode checking of home directory configuration files. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'StrictModes yes'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010520 | PATCH | The RHEL 8 SSH daemon must not allow authentication using known host’s authentication."
   when:
@@ -1742,12 +1805,24 @@
     - SV-230290r1069302_rule
     - V-230290
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*IgnoreUserKnownHosts
-    line: 'IgnoreUserKnownHosts yes'
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010520 | PATCH | The RHEL 8 SSH daemon must not allow authentication using known host’s authentication. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*IgnoreUserKnownHosts(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!yes[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010520 | PATCH | The RHEL 8 SSH daemon must not allow authentication using known host’s authentication. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'IgnoreUserKnownHosts yes'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010521 | PATCH | The RHEL 8 SSH daemon must not allow Kerberos authentication, except to fulfill documented and validated mission requirements."
   when:
@@ -1762,12 +1837,24 @@
     - SV-230291r1069303_rule
     - V-230291
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*KerberosAuthentication
-    line: "KerberosAuthentication no"
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010521 | PATCH | The RHEL 8 SSH daemon must not allow Kerberos authentication, except to fulfill documented and validated mission requirements. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*KerberosAuthentication(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!no[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010521 | PATCH | The RHEL 8 SSH daemon must not allow Kerberos authentication, except to fulfill documented and validated mission requirements. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'KerberosAuthentication no'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010522 | PATCH | The RHEL 8 SSH daemon must not allow GSSAPI authentication, except to fulfill documented and validated mission requirements."
   when:
@@ -1782,12 +1869,24 @@
     - SV-244528r1017335_rule
     - V-244528
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*GSSAPIAuthentication
-    line: "GSSAPIAuthentication no"
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010522 | PATCH | The RHEL 8 SSH daemon must not allow GSSAPI authentication, except to fulfill documented and validated mission requirements. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*GSSAPIAuthentication(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!no[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010522 | PATCH | The RHEL 8 SSH daemon must not allow GSSAPI authentication, except to fulfill documented and validated mission requirements. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'GSSAPIAuthentication no'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010543 | AUDIT | A separate RHEL 8 filesystem must be used for the /tmp directory."
   when:
@@ -1847,17 +1946,30 @@
     - RHEL-08-010550
     - CAT2
     - CCI-000770
+    - CCI-004045
     - NIST800-53R4_IA-2
     - SRG-OS-000109-GPOS-00056
     - SV-230296r1069322_rule
     - V-230296
     - ssh
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)^#?\s*PermitRootLogin
-    line: 'PermitRootLogin no'
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010550 | PATCH | RHEL 8 must not permit direct logons to the root account using remote access via SSH. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*PermitRootLogin(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!no[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010550 | PATCH | RHEL 8 must not permit direct logons to the root account using remote access via SSH. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'PermitRootLogin no'
+        validate: '/usr/sbin/sshd -T -f %s'
 
 - name: "MEDIUM | RHEL-08-010561 | PATCH | The rsyslog service must be running in RHEL 8."
   when: rhel8stig_010561
@@ -2456,7 +2568,7 @@
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 
-- name: "MEDIUM | RHEL-08-010690 | PATCH | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
+- name: "MEDIUM | RHEL-08-010690 | AUDIT | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
   when:
     - rhel8stig_010690
     - rhel8stig_disruption_high
@@ -2466,6 +2578,7 @@
     - CAT2
     - CCI-000366
     - NIST800-53R4_CM-6
+    - SRG-OS-000480-GPOS-00227
     - SV-230317r1069320_rule
     - V-230317
     - complexity-high
@@ -2482,12 +2595,12 @@
       check_mode: false
       register: discovered_ini_path_grep_list
 
-    - name: "MEDIUM | RHEL-08-010690 | PATCH | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
+    - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
       ansible.builtin.debug:
         msg: You will need to audit and correct executable paths set in "{{ item }}" to contain only paths that resolve to the user's home directory.
       loop: "{{ discovered_ini_path_grep_list.results | map(attribute='stdout_lines') | list }}"
 
-    - name: "MEDIUM | RHEL-08-010690 | PATCH | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
+    - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
       ansible.builtin.import_tasks:
         file: warning_facts.yml
       vars:
@@ -2549,7 +2662,7 @@
         group: "{{ rhel8stig_ww_dir_grpowner }}"
       loop: "{{ discovered_world_writable_dir_group_owners.stdout_lines }}"
 
-- name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file."
+- name: "MEDIUM | RHEL-08-010720 | AUDIT | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file."
   when: rhel8stig_010720
   tags:
     - RHEL-08-010720
@@ -2562,7 +2675,7 @@
   vars:
     warn_control_id: "MEDIUM | RHEL-08-010720"
   block:
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get users with no home directory"
+    - name: "MEDIUM | RHEL-08-010720 | AUDIT | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get users with no home directory"
       ansible.builtin.shell: |
         set -o pipefail
         pwck -r | grep user | cut -f2 -d"'"
@@ -2573,7 +2686,7 @@
       failed_when: false
       register: discovered_users_no_home_dir
 
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get interactive users with no home directory"
+    - name: "MEDIUM | RHEL-08-010720 | AUDIT | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get interactive users with no home directory"
       ansible.builtin.shell: |
         set -o pipefail
         grep vboxadd /etc/passwd | awk -F ":" '$3>{{ min_int_uid }} {print $1}'
@@ -2584,7 +2697,7 @@
       failed_when: false
       register: discovered_user_list
 
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
+    - name: "MEDIUM | RHEL-08-010720 | WARN | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
       when:
         - discovered_user_list.stdout is defined
         - discovered_user_list.stdout | length > 0
@@ -2593,7 +2706,7 @@
           - "WARNING!! The users listed below are interactive users with no home directories. Please create home directories to confirm with STIG standards"
           - "{{ discovered_user_list.stdout_lines }}"
 
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
+    - name: "MEDIUM | RHEL-08-010720 | WARN | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 
@@ -2858,9 +2971,21 @@
     - V-230330
     - ssh
     - disruption_high
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: (?i)#?\s*^PermitUserEnvironment
-    line: 'PermitUserEnvironment no'
-    validate: '/usr/sbin/sshd -T -f %s'
   notify: Restart sshd
+  block:
+    - name: "MEDIUM | RHEL-08-010830 | PATCH | RHEL 8 must not allow users to override SSH environment variables. | Remove conflicting"
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        after: "{{ rhel8stig_sshd_global_after ~ (rhel8stig_sshd_global_skip * item) }}"
+        before: "{{ rhel8stig_sshd_global_before }}"
+        regexp: '(?i)^([ \t]*PermitUserEnvironment(?:[ \t]*=[ \t]*|[ \t]+)(?![ \t=])(?!no[ \t]*$).*)$'
+        replace: '#\1'
+      loop: "{{ rhel8stig_sshd_global_sections }}"
+
+    - name: "MEDIUM | RHEL-08-010830 | PATCH | RHEL 8 must not allow users to override SSH environment variables. | Set"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        insertbefore: '(?i)^[ \t]*match[ \t]+(?!all(?:[ \t]|$))'
+        firstmatch: true
+        line: 'PermitUserEnvironment no'
+        validate: '/usr/sbin/sshd -T -f %s'
