@@ -14,7 +14,7 @@
     name: "*"
     state: latest
 
-- name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages."
+- name: "MEDIUM | RHEL-08-010019 | AUDIT | RHEL 8 must ensure cryptographic verification of vendor software packages."
   when:
     - not system_is_ec2
     - rhel8stig_010019
@@ -30,7 +30,7 @@
   vars:
     warn_control_id: "MEDIUM | RHEL-08-010019"
   block:
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | find keys"
+    - name: "MEDIUM | RHEL-08-010019 | AUDIT | RHEL 8 must ensure cryptographic verification of vendor software packages. | find keys"
       ansible.builtin.shell: |
         set -o pipefail
         rpm -qa | grep {{ os_gpg_key_pubkey_name }}
@@ -41,7 +41,7 @@
       failed_when: false
       register: discovered_os_installed_pub_keys
 
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | query keys"
+    - name: "MEDIUM | RHEL-08-010019 | AUDIT | RHEL 8 must ensure cryptographic verification of vendor software packages. | query keys"
       when: discovered_os_installed_pub_keys.rc == 0
       ansible.builtin.shell: |
         set -o pipefail
@@ -53,14 +53,14 @@
       failed_when: false
       register: discovered_os_gpg_key_check
 
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
+    - name: "MEDIUM | RHEL-08-010019 | WARN | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
       when:
         - discovered_os_installed_pub_keys.rc == 1 or
           discovered_os_gpg_key_check.rc == 1
       ansible.builtin.debug:
         msg: "Warning!! Installed GPG Keys do not meet expected values or expected keys are not installed"
 
-    - name: "MEDIUM | RHEL-08-010019 | PATCH | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
+    - name: "MEDIUM | RHEL-08-010019 | WARN | RHEL 8 must ensure cryptographic verification of vendor software packages. | Warning"
       when:
         - discovered_os_installed_pub_keys.rc == 1 or
           discovered_os_gpg_key_check.rc == 1
@@ -768,7 +768,7 @@
       loop_control:
         label: "{{ item }}"
 
-- name: "MEDIUM | RHEL-08-010320 | PATCH | RHEL 8 system commands must be group-owned by root or a system account."
+- name: "MEDIUM | RHEL-08-010320 | AUDIT | RHEL 8 system commands must be group-owned by root or a system account."
   when: rhel8stig_010320
   tags:
     - RHEL-08-010320
@@ -958,7 +958,7 @@
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 
-- name: "MEDIUM | RHEL-08-010351 | PATCH | RHEL 8 library directories must be group-owned by root or a system account."
+- name: "MEDIUM | RHEL-08-010351 | AUDIT | RHEL 8 library directories must be group-owned by root or a system account."
   when: rhel8stig_010351
   tags:
     - RHEL-08-010351
@@ -2568,7 +2568,7 @@
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 
-- name: "MEDIUM | RHEL-08-010690 | PATCH | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
+- name: "MEDIUM | RHEL-08-010690 | AUDIT | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
   when:
     - rhel8stig_010690
     - rhel8stig_disruption_high
@@ -2595,12 +2595,12 @@
       check_mode: false
       register: discovered_ini_path_grep_list
 
-    - name: "MEDIUM | RHEL-08-010690 | PATCH | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
+    - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
       ansible.builtin.debug:
         msg: You will need to audit and correct executable paths set in "{{ item }}" to contain only paths that resolve to the user's home directory.
       loop: "{{ discovered_ini_path_grep_list.results | map(attribute='stdout_lines') | list }}"
 
-    - name: "MEDIUM | RHEL-08-010690 | PATCH | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
+    - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
       ansible.builtin.import_tasks:
         file: warning_facts.yml
       vars:
@@ -2662,7 +2662,7 @@
         group: "{{ rhel8stig_ww_dir_grpowner }}"
       loop: "{{ discovered_world_writable_dir_group_owners.stdout_lines }}"
 
-- name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file."
+- name: "MEDIUM | RHEL-08-010720 | AUDIT | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file."
   when: rhel8stig_010720
   tags:
     - RHEL-08-010720
@@ -2675,7 +2675,7 @@
   vars:
     warn_control_id: "MEDIUM | RHEL-08-010720"
   block:
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get users with no home directory"
+    - name: "MEDIUM | RHEL-08-010720 | AUDIT | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get users with no home directory"
       ansible.builtin.shell: |
         set -o pipefail
         pwck -r | grep user | cut -f2 -d"'"
@@ -2686,7 +2686,7 @@
       failed_when: false
       register: discovered_users_no_home_dir
 
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get interactive users with no home directory"
+    - name: "MEDIUM | RHEL-08-010720 | AUDIT | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Get interactive users with no home directory"
       ansible.builtin.shell: |
         set -o pipefail
         grep vboxadd /etc/passwd | awk -F ":" '$3>{{ min_int_uid }} {print $1}'
@@ -2697,7 +2697,7 @@
       failed_when: false
       register: discovered_user_list
 
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
+    - name: "MEDIUM | RHEL-08-010720 | WARN | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
       when:
         - discovered_user_list.stdout is defined
         - discovered_user_list.stdout | length > 0
@@ -2706,7 +2706,7 @@
           - "WARNING!! The users listed below are interactive users with no home directories. Please create home directories to confirm with STIG standards"
           - "{{ discovered_user_list.stdout_lines }}"
 
-    - name: "MEDIUM | RHEL-08-010720 | PATCH | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
+    - name: "MEDIUM | RHEL-08-010720 | WARN | All RHEL 8 local interactive users must have a home directory assigned in the /etc/passwd file. | Message out user list"
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 

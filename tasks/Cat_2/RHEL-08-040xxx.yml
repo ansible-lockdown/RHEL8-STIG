@@ -57,7 +57,7 @@
       failed_when: discovered_epel_repos.rc not in [0, 1]
       register: discovered_epel_repos
 
-    - name: "MEDIUM | RHEL-08-040010 | WARN | RHEL 8 must not install packages from the Extra Packages for Enterprise Linux (EPEL) repository."
+    - name: "MEDIUM | RHEL-08-040010 | PATCH | RHEL 8 must not install packages from the Extra Packages for Enterprise Linux (EPEL) repository."
       when:
         - rhel8stig_epel_required
         - discovered_epel_repos.stdout is defined

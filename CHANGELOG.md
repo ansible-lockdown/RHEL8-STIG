@@ -83,6 +83,25 @@
   SRG-OS-000063-GPOS-00032. The names of RHEL-08-010379, RHEL-08-010383 and RHEL-08-010384 keep the
   benchmark's quotes
 
+- **RHEL-08-010370 and RHEL-08-010371 left GPG checking off when a line was spaced or indented, and
+  checked only the last line of each repository file.** The tasks matched `gpgcheck=` and
+  `localpkg_gpgcheck=` only at the start of a line with no space before `=`, so `gpgcheck = 0` or an
+  indented `gpgcheck=0` (which dnf reads as a continuation of the line above and turns GPG checking
+  off) stayed in place while a second line was appended. For repository files, `lineinfile` replaced
+  only the last `gpgcheck` line in each file, so the other sections of a multi-section file kept
+  their value, and a section with no `gpgcheck` was never given one. Each control now sets every
+  active line that is not `1` (`localpkg_gpgcheck`: `1`, `true` or `yes`) to `1` at any indentation,
+  adds the key where it is missing (to `[main]`, or to each repository section), and leaves enabled
+  lines as they are. On Rocky 8 with those lines planted, the old tasks left dnf's effective
+  `gpgcheck` off and both controls failing the audit; the new ones turned it on and fixed both,
+  check mode wrote nothing, and a second run changed none of them
+
+- **Task labels now match what each task does.** Six tasks or blocks labeled PATCH, and ten tasks
+  inside them, only audited or warned: RHEL-08-010019, RHEL-08-010270, RHEL-08-010320,
+  RHEL-08-010351, RHEL-08-010690 and RHEL-08-010720. They are now labeled AUDIT, or WARN where they
+  only warn. The RHEL-08-040010 task that disables the EPEL repository was labeled WARN and is now
+  PATCH. Only the label in each task name changed
+
 ### 2026 November - Community Updates
 
 - **Check mode changed the system.** RHEL-08-010020 ran `update-crypto-policies --set` and
