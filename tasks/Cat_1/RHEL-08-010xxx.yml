@@ -196,7 +196,7 @@
     mode: 'u-x,g-wx,o-rwx'
   notify: Make grub2 config
 
-- name: "HIGH | RHEL-08-010270 | PATCH | RHEL 8 cryptographic policy must not be overridden."
+- name: "HIGH | RHEL-08-010270 | AUDIT | RHEL 8 cryptographic policy must not be overridden."
   when:
     - rhel8stig_010270
     - rhel8stig_disruption_high
@@ -238,24 +238,48 @@
     - V-230264
     - yum
   block:
-    - name: "HIGH | RHEL-08-010370 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Dnf Default"
+    - name: "HIGH | RHEL-08-010370 | AUDIT | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Read dnf.conf"
+      ansible.builtin.slurp:
+        src: /etc/dnf/dnf.conf
+      register: discovered_dnf_conf_gpgcheck
+
+    - name: "HIGH | RHEL-08-010370 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Enable every disabled gpgcheck line"
+      ansible.builtin.replace:
+        path: /etc/dnf/dnf.conf
+        regexp: '^[ \t]*gpgcheck[ \t]*=(?![ \t]*1[ \t]*$).*$'
+        replace: gpgcheck=1
+
+    - name: "HIGH | RHEL-08-010370 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Add gpgcheck=1 to [main] when it is not set"
+      when: discovered_dnf_conf_gpgcheck.content | b64decode is not search('(?m)^[ \t]*gpgcheck[ \t]*=')
       ansible.builtin.lineinfile:
         path: /etc/dnf/dnf.conf
-        regexp: '^gpgcheck='
         line: gpgcheck=1
+        insertafter: '^\[main\]'
 
-    - name: "HIGH | RHEL-08-010370 | AUDIT | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Gather Repos"
+    - name: "HIGH | RHEL-08-010370 | AUDIT | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Find every repository file"
       ansible.builtin.find:
         paths: /etc/yum.repos.d
-        pattern: '*.repo'
-      register: discovered_repos_list
+        patterns: '*.repo'
+        file_type: file
+      register: discovered_repo_list
 
-    - name: "HIGH | RHEL-08-010370 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Set gpgcheck"
-      ansible.builtin.lineinfile:
-        path: "{{ item }}"
-        regexp: '^gpgcheck'
-        line: gpgcheck=1
-      loop: "{{ discovered_repos_list.files | map(attribute='path') | flatten }}"
+    - name: "HIGH | RHEL-08-010370 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Enable every disabled gpgcheck line"
+      ansible.builtin.replace:
+        path: "{{ item.path }}"
+        regexp: '^[ \t]*gpgcheck[ \t]*=(?![ \t]*1[ \t]*$).*$'
+        replace: gpgcheck=1
+      loop: "{{ discovered_repo_list.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "HIGH | RHEL-08-010370 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components from a repository without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Add gpgcheck=1 to repositories that do not set it"
+      ansible.builtin.replace:
+        path: "{{ item.path }}"
+        regexp: '^(\[[^\]\n]+\][ \t]*\n)(?!(?:(?![ \t]*\[).*\n)*?[ \t]*gpgcheck[ \t]*=)'
+        replace: '\1gpgcheck=1\n'
+      loop: "{{ discovered_repo_list.files }}"
+      loop_control:
+        label: "{{ item.path }}"
 
 - name: "HIGH | RHEL-08-010371 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components of local packages without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization."
   when: rhel8stig_010371
@@ -269,10 +293,24 @@
     - SV-230265r1208742_rule
     - V-230265
     - dnf
-  ansible.builtin.lineinfile:
-    path: /etc/dnf/dnf.conf
-    regexp: '^localpkg_gpgcheck='
-    line: localpkg_gpgcheck=1
+  block:
+    - name: "HIGH | RHEL-08-010371 | AUDIT | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components of local packages without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Read dnf.conf"
+      ansible.builtin.slurp:
+        src: /etc/dnf/dnf.conf
+      register: discovered_dnf_conf_localpkg_gpgcheck
+
+    - name: "HIGH | RHEL-08-010371 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components of local packages without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Enable every disabled localpkg_gpgcheck line"
+      ansible.builtin.replace:
+        path: /etc/dnf/dnf.conf
+        regexp: '^[ \t]*localpkg_gpgcheck[ \t]*=(?![ \t]*(?i:1|true|yes)[ \t]*$).*$'
+        replace: localpkg_gpgcheck=1
+
+    - name: "HIGH | RHEL-08-010371 | PATCH | RHEL 8 must prevent the installation of software, patches, service packs, device drivers, or operating system components of local packages without verification they have been digitally signed using a certificate that is issued by a Certificate Authority (CA) that is recognized and approved by the organization. | Add localpkg_gpgcheck=1 to [main] when it is not set"
+      when: discovered_dnf_conf_localpkg_gpgcheck.content | b64decode is not search('(?m)^[ \t]*localpkg_gpgcheck[ \t]*=')
+      ansible.builtin.lineinfile:
+        path: /etc/dnf/dnf.conf
+        line: localpkg_gpgcheck=1
+        insertafter: '^\[main\]'
 
 - name: "HIGH | RHEL-08-010460 | PATCH | There must be no shosts.equiv files on the RHEL 8 operating system."
   when: rhel8stig_010460
