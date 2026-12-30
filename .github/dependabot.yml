@@ -1,0 +1,33 @@
+---
+
+version: 2
+
+# Dependabot reads this file from the default branch, devel, and opens its pull requests there.
+#
+# Minor and patch updates are grouped into one pull request; each major update arrives as its own
+# pull request and waits for a person. Dependabot pull requests skip the EC2 pipeline (see
+# lockdown_workflow.yml); Repo QA and pre-commit.ci gate them, and dependabot_automerge.yml merges
+# the minor and patch ones once those pass.
+#
+# Pre-commit hook revisions are not listed here: pre-commit.ci updates them each week, and
+# precommit_ci_automerge.yml merges its minor and patch updates.
+updates:
+  # GitHub Actions used by this repo's workflows. Dependabot also regenerates the matching
+  # .github/workflows/actions.lock entry in the same pull request. The shared reusable workflows
+  # in github_linux_IaC are referenced by branch and are not tracked here.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    open-pull-requests-limit: 2
+    labels:
+      - dependencies
+      - ci

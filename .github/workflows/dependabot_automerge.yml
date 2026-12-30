@@ -1,0 +1,72 @@
+---
+
+name: Dependabot auto-merge
+
+# Approves and turns on GitHub's auto-merge for Dependabot minor and patch pull requests into
+# devel. GitHub then merges each one once devel's required checks pass. Major updates are left
+# for a person.
+#
+# Two safety stops: nothing happens unless "Allow auto-merge" is on in the repository settings,
+# and nothing happens unless devel requires status checks. Without them, GitHub would merge the
+# pull request at once, untested.
+#
+# pull_request_target, not pull_request: a workflow that Dependabot triggers on pull_request gets
+# a read-only token, and approving and turning on auto-merge need write access. This is safe here
+# only because no step checks out or runs the pull request's code. Keep it that way.
+
+on:  # yamllint disable-line rule:truthy
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches:
+      - devel
+
+permissions: {}
+
+jobs:
+  automerge:
+    # Both checks: the pull request is Dependabot's, and Dependabot made this push.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Read the update metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v3.1.0
+
+      - name: Approve and turn on auto-merge for minor and patch updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          set -euo pipefail
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch|version-update:semver-minor) ;;
+            *) say "Highest change is '${UPDATE_TYPE:-unknown}', so a person merges this one."; exit 0 ;;
+          esac
+
+          if [ "$(gh api "repos/$REPO" --jq '.allow_auto_merge')" != "true" ]; then
+            say "\"Allow auto-merge\" is off in the repository settings. Left for a person."
+            exit 0
+          fi
+
+          # Required checks can come from a ruleset or from classic branch protection; count both.
+          by_ruleset=$(gh api "repos/$REPO/rules/branches/$BASE" --jq '[.[] | select(.type == "required_status_checks")] | length')
+          by_protection=$(gh api "repos/$REPO/branches/$BASE" --jq '(.protection.required_status_checks.contexts // []) | length')
+          if [ "$by_ruleset" = "0" ] && [ "$by_protection" = "0" ]; then
+            say "$BASE requires no status checks, so auto-merge would merge untested. Left for a person."
+            exit 0
+          fi
+
+          gh pr review "$PR_URL" --approve --body "Dependabot $UPDATE_TYPE update. Merges once the required checks pass."
+          gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"
+          say "Approved, and auto-merge is on: GitHub merges this $UPDATE_TYPE update once the required checks pass."

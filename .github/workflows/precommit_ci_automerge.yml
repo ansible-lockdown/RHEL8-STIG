@@ -1,0 +1,100 @@
+---
+
+name: pre-commit.ci auto-merge
+
+# Approves and turns on GitHub's auto-merge for the weekly pre-commit.ci autoupdate pull request
+# into devel. GitHub then merges it once devel's required checks pass. Anything else is left for
+# a person: a major version bump, a change to any file other than .pre-commit-config.yaml, or a
+# push to the branch by anyone but pre-commit.ci.
+#
+# Two safety stops: nothing happens unless "Allow auto-merge" is on in the repository settings,
+# and nothing happens unless devel requires status checks. Without them, GitHub would merge the
+# pull request at once, untested.
+#
+# pull_request_target, not pull_request: approving and turning on auto-merge need a write token.
+# This is safe here only because no step checks out or runs the pull request's code. Keep it
+# that way.
+
+on:  # yamllint disable-line rule:truthy
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches:
+      - devel
+
+permissions: {}
+
+jobs:
+  automerge:
+    # pre-commit.ci opened the pull request from its own branch in this repository, and made
+    # this push.
+    if: >-
+      github.event.pull_request.user.login == 'pre-commit-ci[bot]' &&
+      github.actor == 'pre-commit-ci[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'pre-commit-ci-update-config'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Approve and turn on auto-merge for a minor or patch autoupdate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+
+          files=$(gh pr view "$PR_URL" --json files --jq '[.files[].path] | join(" ")')
+          if [ "$files" != ".pre-commit-config.yaml" ]; then
+            say "Changes more than .pre-commit-config.yaml ($files). Left for a person."
+            exit 0
+          fi
+
+          # pre-commit.ci lists each update in the body as "- [<repo>: <old> → <new>](<link>)".
+          # Read from the API, not the event, so the list matches the head checked above.
+          updates=$(gh pr view "$PR_URL" --json body --jq '.body' | grep -E '^- \[.+: .+ → .+\]' || true)
+          if [ -z "$updates" ]; then
+            say "No update list in the pull request body. Left for a person."
+            exit 0
+          fi
+          while IFS= read -r line; do
+            if [[ "$line" =~ ^-\ \[(.+):\ ([^ ]+)\ →\ ([^]]+)\] ]]; then
+              hook="${BASH_REMATCH[1]}"; old="${BASH_REMATCH[2]#v}"; new="${BASH_REMATCH[3]#v}"
+            else
+              say "Could not read the update line '$line'. Left for a person."
+              exit 0
+            fi
+            old_major="${old%%.*}"; new_major="${new%%.*}"
+            if ! [[ "$old_major" =~ ^[0-9]+$ && "$new_major" =~ ^[0-9]+$ ]]; then
+              say "$hook moves $old -> $new, which is not a version number. Left for a person."
+              exit 0
+            fi
+            if [ "$old_major" != "$new_major" ]; then
+              say "$hook moves $old -> $new, a major version. Left for a person."
+              exit 0
+            fi
+          done <<< "$updates"
+
+          if [ "$(gh api "repos/$REPO" --jq '.allow_auto_merge')" != "true" ]; then
+            say "\"Allow auto-merge\" is off in the repository settings. Left for a person."
+            exit 0
+          fi
+
+          # Required checks can come from a ruleset or from classic branch protection; count both.
+          by_ruleset=$(gh api "repos/$REPO/rules/branches/$BASE" --jq '[.[] | select(.type == "required_status_checks")] | length')
+          by_protection=$(gh api "repos/$REPO/branches/$BASE" --jq '(.protection.required_status_checks.contexts // []) | length')
+          if [ "$by_ruleset" = "0" ] && [ "$by_protection" = "0" ]; then
+            say "$BASE requires no status checks, so auto-merge would merge untested. Left for a person."
+            exit 0
+          fi
+
+          gh pr review "$PR_URL" --approve --body "Minor or patch pre-commit hook updates only. Merges once the required checks pass."
+          gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"
+          say "Approved, and auto-merge is on: GitHub merges these updates once the required checks pass."
+          say "$updates"

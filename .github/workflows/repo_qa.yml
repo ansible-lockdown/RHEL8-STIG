@@ -3,17 +3,23 @@
 name: Repo QA
 
 on:  # yamllint disable-line rule:truthy
+  # Branch lists cover both repository models so this file needs no edit when it is
+  # overlaid between the private role and the public mirror, matching the convention the
+  # pipeline workflows already use: the private role has `latest` and `benchmark_*`, the
+  # public mirror has `devel` and `main`.
   push:
     branches:
-      - devel
       - main
+      - latest
   pull_request:
     branches:
+      - latest
+      - benchmark*
       - devel
       - main
-  # The checker is pinned, but the role's own content and the pinned linters' rule sets do not
-  # move in lock-step with PR activity. A weekly run surfaces drift as its own build rather than
-  # on whatever unrelated PR is open at the time.
+  # The checker is pinned, but the role's own content and the pinned linters' rule sets do
+  # not move in lock-step with PR activity. A weekly run surfaces drift as its own build
+  # rather than on whatever unrelated PR is open at the time.
   schedule:
     - cron: "0 7 * * 1"
   # Allow manual running of workflow
@@ -37,7 +43,7 @@ jobs:
       # Checked out under a subdirectory so the checker's own source cannot be mistaken for role
       # content by the scanner.
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           path: role
 
@@ -47,29 +53,56 @@ jobs:
       # would silently degrade audit_vars, shell_pipefail and rule_coverage. Pinned to a release
       # tag so a checker change cannot alter this repo's CI result on its own.
       - name: Check out the QA checker
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           repository: frederickw082922/Repo_QA_Checker
           ref: "2.8.4"
           path: qa-checker
 
+      # Fails when a workflow uses an action that .github/workflows/actions.lock does not pin, or a
+      # pin the runner would reject. Regenerate the lockfile with `gh actions-lock` after changing
+      # any `uses:` line. gh keeps extensions under $XDG_DATA_HOME/gh, here the job's temp directory.
+      - name: Verify the actions lockfile
+        working-directory: role
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XDG_DATA_HOME: ${{ runner.temp }}/gh-data
+        run: |
+          set -euo pipefail
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --version
+          gh actions-lock --verify --no-interactive
+
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
 
       # yamllint and ansible-lint are optional dependencies of the checker, guarded by
       # shutil.which - when absent those two checks report SKIP rather than failing, so omitting
-      # them would quietly remove 2 of the checks that can emit FAIL. Versions match
-      # .pre-commit-config.yaml so CI and the local hook agree.
+      # them would quietly remove 2 of the checks that can emit FAIL. Versions are read
+      # from .pre-commit-config.yaml, so a hook bump is tested by its own PR.
       #
       # Note this is the LINTER, which runs controller-side only. It is unrelated to the
       # ansible-core 2.16 pin in molecule.yml, which exists because modules must execute on the
       # target's platform-python 3.6.
       - name: Install linters
+        working-directory: role
         run: |
+          set -euo pipefail
+          rev() {
+            awk -v t="/$1" '/repo:/ {h = index($0, t) > 0} h && /rev:/ {print; exit}' .pre-commit-config.yaml \
+              | sed -nE 's/.*rev:[[:space:]]*"?v?([0-9]+(\.[0-9]+)+)"?([[:space:]]|$).*/\1/p'
+          }
+          AL=$(rev ansible-lint)
+          YL=$(rev yamllint)
+          if [ -z "$AL" ] || [ -z "$YL" ]; then
+            echo "::error::Could not read the ansible-lint or yamllint rev from .pre-commit-config.yaml."
+            exit 1
+          fi
+          echo "ansible-lint ${AL} and yamllint ${YL}, from .pre-commit-config.yaml"
           python -m pip install --upgrade pip
-          pip install "yamllint==1.38.0" "ansible-lint==26.9.0"
+          pip install "yamllint==${YL}" "ansible-lint==${AL}"
 
       # --strict is load-bearing, not cosmetic: most findings in this role are WARN severity, and
       # without it a real regression exits 0 and passes silently. .qa_baseline.json absorbs the 7
