@@ -94,8 +94,10 @@
       rhel8stig_010150
   tags: always
   ansible.builtin.assert:
-    that: rhel8stig_bootloader_password_hash != 'grub.pbkdf2.sha512.changethispassword'  # pragma: allowlist secret
-    msg: "This role will not be able to run single user password commands as rhel8stig_bootloader_password_hash variable has not been set"  # pragma: allowlist secret
+    that:
+      - rhel8stig_bootloader_password_hash != 'grub.pbkdf2.sha512.changethispassword'  # pragma: allowlist secret
+      - rhel8stig_bootloader_password_hash is match('grub\\.pbkdf2\\.sha512\\.[0-9]+\\.[0-9A-Fa-f]+\\.[0-9A-Fa-f]+$')
+    msg: "rhel8stig_bootloader_password_hash must be set to the grub.pbkdf2.sha512.<rounds>.<salt>.<hash> value grub2-mkpasswd-pbkdf2 prints, or single user password commands will not work"  # pragma: allowlist secret
 
 - name: Check if using resolv.conf template settings are changed
   when:

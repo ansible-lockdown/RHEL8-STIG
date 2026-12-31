@@ -102,6 +102,174 @@
   only warn. The RHEL-08-040010 task that disables the EPEL repository was labeled WARN and is now
   PATCH. Only the label in each task name changed
 
+- **RHEL-08-010740 and RHEL-08-010741 acted on system directories when a host had no interactive
+  users** (ansible-lockdown/RHEL8-STIG#413). Both matched each account's UID with `is search()`
+  against the joined list of interactive UIDs, so an empty list matched every account, including `/`
+  and `/usr/bin`; one user also matched longer UIDs such as 10001, and two or more matched none.
+  Both now need the UID to be at least `min_int_uid` and an exact member of the list. RHEL-08-010741
+  no longer regroups a whole home directory: it changes only files whose group the owner is not a
+  member of, so files in a shared group the owner belongs to keep their group
+
+- **RHEL-08-010275 broke BIND when enabled** (ansible-lockdown/RHEL8-STIG#406). It wrote an INI
+  `[options]` section into `/etc/named.conf`, which `named-checkconf` rejects, and set the file's
+  group to `root`. It now adds the `include "/etc/crypto-policies/back-ends/bind.config";` line
+  inside the `options` block, validates the file with `named-checkconf`, keeps the file's group, and
+  reloads named only when it is running. It stays behind `rhel8stig_disruption_high`
+
+- **Ten daemon settings were written without restarting the daemon**
+  (ansible-lockdown/RHEL8-STIG#422). RHEL-08-030010, RHEL-08-030040, RHEL-08-030060, RHEL-08-030061,
+  RHEL-08-030090, RHEL-08-030730, RHEL-08-030731, RHEL-08-020290, RHEL-08-030741 and RHEL-08-030742
+  now notify rsyslog, auditd, sssd or the time service. RHEL-08-030730 also removes any other
+  `space_left` value, so a file no longer ends with both `space_left = 75` and `space_left = 25%`.
+  RHEL-08-010020 set the FIPS policy with `changed_when: false`, so the reboot it needs was never
+  flagged; it now reports the change and flags the reboot
+
+- **RHEL-08-040120, RHEL-08-040121 and RHEL-08-040122 never ran** (ansible-lockdown/RHEL8-STIG#423).
+  They looked for `/dev/shm` in the Ansible mount facts, which leave out tmpfs mounts, so a host
+  whose `/dev/shm` lacked `noexec` stayed that way and the play reported no mount. They now read
+  `/dev/shm` with `findmnt`, write one `/etc/fstab` entry carrying every enabled option, and remount
+  when the live options lack one. RHEL-08-040123 now remounts `/tmp` rather than `/var/tmp`
+
+- **Five tasks passed shell syntax to `command`** (ansible-lockdown/RHEL8-STIG#415). RHEL-08-040140
+  enabled USBGuard over an empty `rules.conf`, because `usbguard generate-policy >
+  /etc/usbguard/rules.conf` wrote nothing; it now generates the policy only when `rules.conf` is
+  missing or empty, writes it, and restarts USBGuard, keeping an existing policy. RHEL-08-030601
+  never saw a missing `audit=1`, and now also adds it to `GRUB_CMDLINE_LINUX` in `/etc/default/grub`
+  as the fix text asks. RHEL-08-040010 failed the play when `rhel8stig_epel_required` was set and
+  EPEL was absent. RHEL-08-010680 read `dns` from any `nsswitch.conf` line and printed its fix
+  instead of running it; it now reads only the `hosts:` line and empties `/etc/resolv.conf` behind
+  `rhel8stig_disruption_high`, warning otherwise. The home directory discovery failed silently, so
+  RHEL-08-010770 never ran; it now works, also with `rhel8stig_auto_mount_home_dirs`
+
+- **The audit log tasks broke on a tab or extra spaces in `log_file`**
+  (ansible-lockdown/RHEL8-STIG#427, ansible-lockdown/RHEL8-STIG#409). Each of RHEL-08-030070 to
+  RHEL-08-030120 and RHEL-08-030660 parsed `auditd.conf` itself with `cut` or `awk`, so
+  `log_file<TAB>=<TAB>...` failed the play at RHEL-08-030080. One discovery now reads the last
+  active `log_file` at any spacing and falls back to `/var/log/audit/audit.log`. RHEL-08-030070 set
+  `o-x,go-rwx`, which left the owner's execute bit; it now sets `a-x,go-rwx`
+
+- **RHEL-08-030640 set the owner instead of the group** (ansible-lockdown/RHEL8-STIG#411), so an
+  audit tool group-owned by another group stayed that way. It now sets `group: root`
+
+- **Remote logging sent audit records in plaintext** (ansible-lockdown/RHEL8-STIG#417).
+  RHEL-08-030710 and RHEL-08-030720 wrote their TLS directives after the forwarding line, where
+  rsyslog ignores them, and the default `@` forwarded over UDP. The directives now go before the
+  forwarding line, misplaced ones are moved, each change is checked with `rsyslogd -N1`, and rsyslog
+  restarts (RHEL-08-030720 restarted auditd). `rhel8stig_remotelog_server` now defaults to empty,
+  which skips forwarding with a warning, the `10.10.10.10:9999` placeholder line written by earlier
+  releases is removed, and `rhel8stig_remotelog_server_protocol` defaults to `@@`, the TCP form the
+  check text greps for
+
+- **RHEL-08-030603 changed `AuditBackend` without restarting USBGuard**
+  (ansible-lockdown/RHEL8-STIG#432), and created `usbguard-daemon.conf` on hosts without USBGuard.
+  It now edits the file only when it exists and restarts USBGuard only when it is running
+
+- **The AIDE controls missed their database and failed their own check**
+  (ansible-lockdown/RHEL8-STIG#428, ansible-lockdown/RHEL8-STIG#414). The `aide.conf` template ran
+  only when both RHEL-08-040300 and RHEL-08-040310 were enabled; either one now writes it.
+  `Build_aide_db` was notified only by tasks that never report a change, so a missing database and
+  `rhel8stig_aide_db_recreate` did nothing; installing AIDE, a missing database or the recreate flag
+  now builds it. The check failed the play on return codes 2, 3 and 6, which mean only that files
+  changed, and its warning never ran; it now accepts 0 to 7 and records the warning. The age-based
+  rebuild and `rhel8stig_aide_db_file_age` are removed
+
+- **The password age and inactivity controls raised stricter values and missed accounts**
+  (ansible-lockdown/RHEL8-STIG#433, ansible-lockdown/RHEL8-STIG#426). RHEL-08-020200 replaced a
+  stricter `PASS_MAX_DAYS`; it now keeps any value from 1 to
+  `rhel8stig_login_defaults_pass_max_days` (60). RHEL-08-020210 skipped locked accounts and accounts
+  with an empty, zero or negative maximum; it now covers root and every interactive UID with one of
+  those values. V2R8 also hard-coded 60 in the account task; it now uses the variable.
+  RHEL-08-020260 left 135 or a missing value and raised 14 and 0 to 35; it now reads the last active
+  `INACTIVE` and sets the new `rhel8stig_user_inactive_days` (35) only when the value is missing,
+  not a number, or higher
+
+- **RHEL-08-020300 left conflicting `dictcheck` settings** (ansible-lockdown/RHEL8-STIG#434). It
+  replaced only the last match in `pwquality.conf` and never read `pwquality.conf.d`, and failed
+  when the main file was missing. It now removes `dictcheck` from the snippets and conflicting lines
+  from the main file, then sets the line, creating the file if needed
+
+- **RHEL-08-020090 wrote the certmap keys to the wrong sections** (ansible-lockdown/RHEL8-STIG#425).
+  Its `lineinfile` loop was not scoped to a section, so it kept the old maprule, rewrote another
+  certmap's matchrule and never wrote `domains`. It now sets each key in `rhel8stig_sssd_certmap`
+  with `ini_file` and restarts sssd. The `rhel8stig_sssd_matchrule` default drops its leading `=`; a
+  leading `=` in an override is still stripped
+
+- **The GNOME screensaver controls failed or overwrote the file** (ansible-lockdown/RHEL8-STIG#408,
+  ansible-lockdown/RHEL8-STIG#424). RHEL-08-020082 nested its `lineinfile` inside a `copy` key, so
+  every run with `rhel8stig_gui: true` failed. RHEL-08-020031 used `copy`, which removed every other
+  key from `00-screensaver`. RHEL-08-020031, and the missing-key paths of RHEL-08-020030 and
+  RHEL-08-020060, now set their key with `ini_file`, and RHEL-08-020082 creates `locks/session`
+
+- **RHEL-08-020352 never removed a umask** (ansible-lockdown/RHEL8-STIG#412). It looped over a
+  variable that does not exist. It now removes every umask statement other than 077 from the users'
+  initialization files, skipping `.bash_history`, as the fix text says
+
+- **RHEL-08-010690 failed with an undefined variable and was off by default**
+  (ansible-lockdown/RHEL8-STIG#416). It now runs with its own toggle and warns with each search path
+  outside the user's home directory, without editing files. `rhel8stig_change_user_path` is removed
+
+- **The library directory controls failed or listed the wrong directories**
+  (ansible-lockdown/RHEL8-STIG#429, ansible-lockdown/RHEL8-STIG#430). RHEL-08-010331 parsed `ls`
+  output and failed on any finding; it now finds group- or other-writable directories with the check
+  text's `find`, without `-L`, and applies `go-w` when `rhel8stig_disruption_high` is true, warning
+  otherwise. RHEL-08-010351 listed contents by UID rather than directories by group; it now warns
+  with each directory not group-owned by root
+
+- **A warning now names the IPv6 controls skipped on a host with IPv6 on**
+  (ansible-lockdown/RHEL8-STIG#431), when `rhel8stig_ipv6_required` is false. `rules/tag.py`, an
+  ansible-lint rule nothing loaded, is removed (ansible-lockdown/RHEL8-STIG#420). These reports came
+  from @karlg100, thank you
+
+- **`/boot/efi` stayed without `nosuid` and `nodev` (RHEL-08-010572, RHEL-08-010580).** Both tasks
+  skipped a vfat `/boot/efi`, and the RHEL-08-010572 task rebuilt the fstab entry from the live
+  mount options. Both now add the option to the existing `/boot/efi` line in `/etc/fstab` and
+  remount it, so the device and the other options stay as written
+
+- **RHEL-08-010770 and RHEL-08-020180 left root out.** Root's initialization files now get
+  `g-wx,o-rwx`, and root gets a minimum password age of 1 day even when its password is locked. SCC
+  fails both controls on root
+
+- **The GRUB password check accepted any value except the shipped default.** It now also requires
+  the `grub.pbkdf2.sha512.<rounds>.<salt>.<hash>` form that `grub2-mkpasswd-pbkdf2` prints, so a
+  placeholder stops the play before RHEL-08-010140 and RHEL-08-010150 write an unusable `user.cfg`
+
+- **The EC2 pipeline is one workflow on `pull_request`, and every action is pinned by SHA.**
+  `devel_pipeline_validation.yml` and `main_pipeline_validation.yml` are replaced by
+  `lockdown_workflow.yml`, which covers `devel`, `benchmark*`, `main` and `latest`. It triggers on
+  `pull_request` instead of `pull_request_target`, so code from a fork no longer runs with the
+  repository's secrets (ansible-lockdown/RHEL8-STIG#418), and the EC2 job runs only for pull
+  requests from this repository that Dependabot did not open. Actions use exact versions
+  (`checkout@v7.0.1`, `upload-artifact@v7.0.2`, `configure-aws-credentials@v6.3.3`, which was on
+  `@main`), `.github/workflows/actions.lock` pins each to a commit SHA, and Repo QA runs
+  `gh actions-lock --verify` and reads the ansible-lint and yamllint versions from
+  `.pre-commit-config.yaml`. Dependabot checks the actions weekly; its minor and patch updates, and
+  the pre-commit.ci autoupdate, merge into `devel` once the required checks pass. A new `badge` job
+  publishes the pipeline result for the target branch, the Tofu destroy step runs unless
+  `ENABLE_DEBUG` is `true` (ansible-lockdown/RHEL8-STIG#421), and the first-time contributor
+  greeting is gone. The README's three pipeline badges now read the per-branch badge files and
+  link to `lockdown_workflow.yml`
+
+- **A host already on plain `FIPS` kept failing RHEL-08-010290 and RHEL-08-010291
+  (ansible-lockdown/RHEL8-STIG#407).** RHEL-08-010020 set `FIPS:STIG` only when the policy did not
+  contain `FIPS`, so a host on plain `FIPS` stayed there, and on RHEL 8 that back end still offers
+  CBC ciphers and `hmac-sha1` to SSH. The two SSH tasks matched `-oMACS=MACs=...` against the
+  back end, so their edit never applied and they reported ok; an edit there would not last anyway,
+  because `update-crypto-policies` rewrites the file. `combined_crypto_policy_config` is now
+  `FIPS:STIG` (it was `FIPS`, so with `rhel8stig_disruption_high` true the crypto policy handler,
+  which RHEL-08-010270 notifies when the policy is not fully applied, set a `FIPS:STIG` host back to
+  plain `FIPS` and brought CBC and `hmac-sha1` back to SSH), RHEL-08-010020
+  sets it whenever the policy differs, and sets it again when `STIG.pmod` changes. A host on another
+  subpolicy, such as `FIPS:OSPP`, now moves to `FIPS:STIG`. RHEL-08-010290 and RHEL-08-010291 now
+  compare the back end with `rhel8stig_ssh_macs` and `rhel8stig_ssh_ciphers` and warn on a
+  difference, or reinstall the crypto policies when `rhel8stig_disruption_high` is true.
+  Subpolicies in `rhel8stig_additional_fips_crypto_subpolicies_list` are appended after `STIG`
+
+- **The banner passed to the audit did not match the banner the role writes.** The audit settings
+  file carried its own copy of the banner, with the colon after "conditions" missing, so the
+  RHEL-08-010040 and RHEL-08-010060 audit tests could not pass. It is now `rhel8stig_logon_banner`
+  split into its paragraphs, each with its whitespace collapsed, which for the default banner are
+  exactly the DISA paragraphs whether or not `rhel8stig_workaround_for_disa_benchmark` is set
+
 ### 2026 November - Community Updates
 
 - **Check mode changed the system.** RHEL-08-010020 ran `update-crypto-policies --set` and

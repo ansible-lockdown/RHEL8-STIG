@@ -17,6 +17,13 @@
       "check": "ansiblelint"
     },
     {
+      "file": "tasks/Cat_2/RHEL-08-030xxx.yml",
+      "line": 1,
+      "description": "[complexity[tasks][/]]",
+      "severity": "warning",
+      "check": "ansiblelint"
+    },
+    {
       "file": "tasks/Cat_2/RHEL-08-040xxx.yml",
       "line": 1,
       "description": "[complexity[tasks][/]]",

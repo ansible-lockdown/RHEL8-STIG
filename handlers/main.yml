@@ -14,6 +14,11 @@
     name: /tmp
     state: remounted
 
+- name: Remount_boot_efi
+  ansible.posix.mount:
+    name: /boot/efi
+    state: remounted
+
 - name: Remount_var_log
   ansible.posix.mount:
     name: /var/log
@@ -66,6 +71,10 @@
     name: sssd
     state: restarted
 
+- name: Reload named
+  ansible.builtin.command: systemctl try-reload-or-restart named  # noqa: command-instead-of-module
+  changed_when: true
+
 - name: Restart snmpd
   when:
     - not rhel8stig_system_is_chroot
@@ -104,6 +113,17 @@
   ansible.builtin.service:
     name: usbguard
     state: restarted
+
+- name: Read usbguard service state
+  ansible.builtin.service_facts:
+  listen: Restart usbguard if running
+
+- name: Restart usbguard when it is running
+  when: (ansible_facts.services['usbguard.service'] | default({})).state | default('') == 'running'
+  ansible.builtin.systemd_service:
+    name: usbguard
+    state: restarted
+  listen: Restart usbguard if running
 
 - name: Confirm grub2 user cfg
   ansible.builtin.stat:
@@ -175,19 +195,8 @@
   register: discovered_aide_db_file
   listen: Build_aide_db
 
-- name: AIDE - Discover age of DB
-  when: discovered_aide_db_file.stat.exists
-  ansible.builtin.find:
-    path: "{{ rhel8stig_aide_db_file | dirname }}"
-    pattern: "{{ rhel8stig_aide_db_file | basename }}"
-    age: "{{ rhel8stig_aide_db_file_age }}"
-  register: discovered_aide_db_age
-  listen: Build_aide_db
-
-- name: "AIDE - Create DB if absent, forced or older than {{ rhel8stig_aide_db_file_age }}"
-  when: not discovered_aide_db_file.stat.exists or
-        (discovered_aide_db_age.files | length > 0) or
-        rhel8stig_aide_db_recreate
+- name: "AIDE - Create DB if absent or forced"
+  when: not discovered_aide_db_file.stat.exists or rhel8stig_aide_db_recreate
   ansible.builtin.command: /usr/sbin/aide --init
   changed_when: true
   register: discovered_new_aide_db_created
@@ -195,9 +204,7 @@
 
 - name: "AIDE - Rename DB file if DB created"
   when:
-    - not discovered_aide_db_file.stat.exists or
-      (discovered_aide_db_age.files | length > 0) or
-      rhel8stig_aide_db_recreate
+    - not discovered_aide_db_file.stat.exists or rhel8stig_aide_db_recreate
     - discovered_new_aide_db_created.changed
   ansible.builtin.command: "mv -f {{ rhel8stig_aide_db_new_file }} {{ rhel8stig_aide_db_file }}"
   changed_when: true
@@ -208,14 +215,14 @@
     - discovered_aide_db_file.stat.exists
     - not discovered_new_aide_db_created.changed
   ansible.builtin.command: /usr/sbin/aide --check
-  changed_when: true
-  failed_when: discovered_aidedb_check.rc not in [ 0, 1, 4, 5, 7 ]
+  changed_when: false
+  failed_when: discovered_aidedb_check.rc not in [ 0, 1, 2, 3, 4, 5, 6, 7 ]
   register: discovered_aidedb_check
   listen: Build_aide_db
 
 - name: AIDE - Warning if checks fail
-  when: discovered_aidedb_check.rc != 0
-  ansible.builtin.import_tasks:
+  when: discovered_aidedb_check.rc | default(0) != 0
+  ansible.builtin.include_tasks:
     file: warning_facts.yml
   vars:
     warn_control_id: "MEDIUM | RHEL-08-010360-Aide-Check"

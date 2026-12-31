@@ -261,17 +261,21 @@
 
     - name: PRELIM | RHEL-08-010690 | PATCH | Modify local_interactive_user_dir_command to exclude remote automounted home directories
       ansible.builtin.set_fact:
-        local_interactive_user_dir_command: "{{ local_interactive_user_dir_command }} | grep -v '{{ rhel8stig_auto_mount_home_dirs_local_mount_point }}"
+        local_interactive_user_dir_command: "{{ local_interactive_user_dir_command }} | grep -v -F -- {{ rhel8stig_auto_mount_home_dirs_local_mount_point | quote }}"
 
-- name: "PRELIM | RHEL-08-010690 | Gather local interactive user directories"
-  when: rhel8stig_010690
+- name: "PRELIM | RHEL-08-010690 | RHEL-08-010770 | Gather local interactive user directories"
+  when: rhel8stig_010690 or rhel8stig_010770
   tags: always
   block:
     - name: "PRELIM | RHEL-08-010690 | Gather local interactive user directories"
-      ansible.builtin.command: "{{ local_interactive_user_dir_command }}"
+      ansible.builtin.shell: |
+        set -o pipefail
+        {{ local_interactive_user_dir_command }}
+      args:
+        executable: "{{ rhel8stig_shell_executable }}"
       changed_when: false
       check_mode: false
-      failed_when: false
+      failed_when: prelim_getent.rc not in [0, 1]
       register: prelim_getent
 
     - name: "PRELIM | RHEL-08-010690 | Gather local interactive user directories"
@@ -299,6 +303,28 @@
   ansible.builtin.package:
     name: audispd-plugins
 
+- name: "PRELIM | RHEL-08-030070 | RHEL-08-030080 | RHEL-08-030100 | RHEL-08-030110 | RHEL-08-030120 | RHEL-08-030660 | Discover the audit log file"
+  when:
+    - rhel8stig_030070 or
+      rhel8stig_030080 or
+      rhel8stig_030100 or
+      rhel8stig_030110 or
+      rhel8stig_030120 or
+      rhel8stig_030660
+  tags: always
+  block:
+    - name: "PRELIM | RHEL-08-030070 | RHEL-08-030080 | RHEL-08-030100 | RHEL-08-030110 | RHEL-08-030120 | RHEL-08-030660 | Discover the audit log file | Read log_file"
+      ansible.builtin.command: >-
+        awk -F'=' '/^[[:space:]]*log_file[[:space:]]*=/ { gsub(/[[:space:]]/, "", $2); p = $2 } END { print (p == "" ? "/var/log/audit/audit.log" : p) }' /etc/audit/auditd.conf
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_auditd_logfile.rc not in [ 0, 2 ]
+      register: discovered_auditd_logfile
+
+    - name: "PRELIM | RHEL-08-030070 | RHEL-08-030080 | RHEL-08-030100 | RHEL-08-030110 | RHEL-08-030120 | RHEL-08-030660 | Discover the audit log file | Set the path"
+      ansible.builtin.set_fact:
+        prelim_auditd_logfile: "{{ discovered_auditd_logfile.stdout | default('/var/log/audit/audit.log', true) }}"
+
 - name: "PRELIM | RHEL-08-010360 | RHEL-08-010380 | RHEL-08-040310 | Install and initialize AIDE"
   when:
     - not system_is_container
@@ -316,7 +342,6 @@
     - name: "PRELIM | RHEL-08-010360 | RHEL-08-010380 | RHEL-08-040310 | Check for existing AIDE database"
       ansible.builtin.stat:
         path: "{{ rhel8stig_aide_db_file }}"
-      notify: Build_aide_db
       changed_when: false
       check_mode: false
       register: discovered_aide_db_status
@@ -395,7 +420,7 @@
     - rhel8stig_010770
   tags: always
   ansible.builtin.set_fact:
-    prelim_interactive_homedir_ini_files: "{{ prelim_interactive_user_ini_file_list.results | map(attribute='stdout_lines') | list }}"
+    prelim_interactive_homedir_ini_files: "{{ prelim_interactive_user_ini_file_list.results | map(attribute='stdout_lines') | flatten }}"
 
 - name: "PRELIM | Gather the package facts"
   tags: always

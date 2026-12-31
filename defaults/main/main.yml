@@ -193,9 +193,11 @@ rhel8stig_auto_mount_home_dirs_local_mount_point: "/home/"
 # Shell command that lists interactive users' home directories, for the controls that check
 # them. It skips users with a nologin shell and home directories under /var, /nonexistent and
 # /run; adjust the paths if your users live elsewhere.
-local_interactive_user_dir_command: "getent passwd { {{ min_int_uid }}..65535} | grep -v '/sbin/nologin' | cut -d: -f6 | sort -u | grep -Ev '/var/|/nonexistent/|/run/*'"
+local_interactive_user_dir_command: >-
+  getent passwd | awk -F: '$3 >= {{ min_int_uid | int }} && $3 <= {{ max_int_uid | int }} && $7 !~ /(nologin|false)$/ {print $6}'
+  | sort -u | grep -Ev '^(/var|/nonexistent|/run)(/|$)'
 
-# Append the subpolicies below to the FIPS crypto policy, giving for example FIPS:AD-SUPPORT.
+# Append the subpolicies below to the FIPS:STIG crypto policy, giving for example FIPS:STIG:AD-SUPPORT.
 rhel8stig_additional_fips_crypto_subpolicies: false
 
 # Subpolicies to append when the switch above is true, for example AD-SUPPORT or NO-ENFORCE-EMS.
@@ -455,10 +457,7 @@ rhel8stig_sudo_timestamp_timeout: 1
 # before enabling on a production host.
 rhel8stig_use_aide: true
 
-# Rebuild the AIDE database when it is older than this (for example 1w, 1d, 1h).
-rhel8stig_aide_db_file_age: 1w
-
-# Force a new AIDE database even if the current one is not that old.
+# Force a new AIDE database on this run even when one exists.
 rhel8stig_aide_db_recreate: false
 
 # AIDE database written by a new scan.
@@ -508,10 +507,6 @@ rhel8stig_use_resolv_template: false
 rhel8stig_resolv_domain: example.com
 rhel8stig_resolv_search:
 rhel8stig_resolv_options:
-
-# Let RHEL-08-010690 rewrite interactive users' initialization files to remove search path
-# entries outside their home directory. Also needs rhel8stig_disruption_high.
-rhel8stig_change_user_path: false
 
 # Owner and group set on world-writable directories. The STIG allows root, sys, bin or an
 # application group.
@@ -608,7 +603,7 @@ rhel8stig_sssd_domain: testing.test
 # certmap section, matchrule, maprule and domains RHEL-08-020090 writes to sssd.conf. Adjust
 # matchrule and maprule to your PKI.
 rhel8stig_sssd_certmap: "certmap/{{ rhel8stig_sssd_domain }}/rule_name"
-rhel8stig_sssd_matchrule: "=<SAN>.*EDIPI@mil"
+rhel8stig_sssd_matchrule: "<SAN>.*EDIPI@mil"
 rhel8stig_sssd_maprule: (userCertificate;binary={cert!bin})
 rhel8stig_sssd_domains: "{{ rhel8stig_sssd_domain }}"
 
@@ -648,6 +643,10 @@ rhel8stig_login_defaults_pass_min_days: 1
 
 # PASS_MAX_DAYS, maximum password lifetime in days. The STIG allows up to 60.
 rhel8stig_login_defaults_pass_max_days: 60
+
+# Days after a password expires before RHEL-08-020260 disables the account (INACTIVE in
+# /etc/default/useradd). 35 or less is compliant; a lower value already set on the host is kept.
+rhel8stig_user_inactive_days: 35
 
 # FAIL_DELAY, seconds between failed logon prompts. 4 or more.
 rhel8stig_login_defaults_fail_delay_secs: 4
@@ -780,11 +779,12 @@ rhel8stig_audit_bins:
   - "/usr/sbin/rsyslogd"
   - "/usr/sbin/augenrules"
 
-# Remote server that receives the logs, its port, and the rsyslog protocol prefix (@ UDP,
-# @@ TCP, :omrelp: RELP). Replace the placeholder address.
-rhel8stig_remotelog_server: 10.10.10.10
+# Remote server that receives the logs, its port, and the rsyslog protocol prefix (@@ TCP,
+# @ UDP, :omrelp: RELP). Empty skips forwarding with a warning; RHEL-08-030690 checks for @@,
+# and the RHEL-08-030710 and RHEL-08-030720 TLS settings apply only to a TCP (@@) action.
+rhel8stig_remotelog_server: ''
 rhel8stig_remotelog_server_port: 9999
-rhel8stig_remotelog_server_protocol: "@"
+rhel8stig_remotelog_server_protocol: "@@"
 
 # overflow_action for the audit event dispatcher: syslog, single or halt.
 rhel8stig_audisp_overflow_action: syslog
