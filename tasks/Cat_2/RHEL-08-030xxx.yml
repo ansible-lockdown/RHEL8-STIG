@@ -32,6 +32,7 @@
     - V-230387
     - cron
     - rsyslog
+  notify: Restart rsyslog
   ansible.builtin.lineinfile:
     path: /etc/rsyslog.conf
     regexp: '^cron.*'
@@ -84,6 +85,7 @@
     - SV-230390r1038966_rule
     - V-230390
     - auditd
+  notify: Restart auditd
   ansible.builtin.lineinfile:
     path: /etc/audit/auditd.conf
     regexp: '^#?disk_error_action\s*='
@@ -100,6 +102,7 @@
     - SV-230392r1038966_rule
     - V-230392
     - auditd
+  notify: Restart auditd
   ansible.builtin.lineinfile:
     path: /etc/audit/auditd.conf
     regexp: '^#?disk_full_action\s*='
@@ -116,6 +119,7 @@
     - SV-230393r1017200_rule
     - V-230393
     - auditd
+  notify: Restart auditd
   ansible.builtin.lineinfile:
     path: /etc/audit/auditd.conf
     regexp: '^#?local_events\s*='
@@ -155,26 +159,16 @@
     - log
     - auditd
   block:
-    - name: "MEDIUM | RHEL-08-030070 | AUDIT | RHEL 8 audit logs must have a mode of 0600 or less permissive to prevent unauthorized read access. | logfile location"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep -iw log_file /etc/audit/auditd.conf | awk '{print $NF}'
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      register: discovered_auditlog_location_auditd
-
     - name: "MEDIUM | RHEL-08-030070 | AUDIT | RHEL 8 audit logs must have a mode of 0600 or less permissive to prevent unauthorized read access. | check file exists"
       ansible.builtin.stat:
-        path: "{{ discovered_auditlog_location_auditd.stdout }}"
+        path: "{{ prelim_auditd_logfile }}"
       register: discovered_auditlog
 
     - name: "MEDIUM | RHEL-08-030070 | PATCH | RHEL 8 audit logs must have a mode of 0600 or less permissive to prevent unauthorized read access. | logfile location"
       ansible.builtin.file:
-        path: "{{ discovered_auditlog_location_auditd.stdout }}"
+        path: "{{ prelim_auditd_logfile }}"
         state: "{{ (discovered_auditlog.stat.exists) | ternary('file', 'touch') }}"
-        mode: 'o-x,go-rwx'
+        mode: 'a-x,go-rwx'
 
 - name: "MEDIUM | RHEL-08-030080 | PATCH | RHEL 8 audit logs must be owned by root to prevent unauthorized read access."
   when: rhel8stig_030080
@@ -193,21 +187,15 @@
     - log
     - auditd
   block:
-    - name: "MEDIUM | RHEL-08-030080 | AUDIT | RHEL 8 audit logs must be owned by root to prevent unauthorized read access. | Get audit log file"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep -iw log_file /etc/audit/auditd.conf | cut -f3 -d" "
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      failed_when: false
+    - name: "MEDIUM | RHEL-08-030080 | AUDIT | RHEL 8 audit logs must be owned by root to prevent unauthorized read access. | Check the audit log file"
+      ansible.builtin.stat:
+        path: "{{ prelim_auditd_logfile }}"
       register: discovered_audit_log_file
 
     - name: "MEDIUM | RHEL-08-030080 | PATCH | RHEL 8 audit logs must be owned by root to prevent unauthorized read access. | Set audit log owner"
-      when: discovered_audit_log_file.stdout | length > 0
+      when: discovered_audit_log_file.stat.exists
       ansible.builtin.file:
-        path: "{{ discovered_audit_log_file.stdout }}"
+        path: "{{ prelim_auditd_logfile }}"
         owner: root
 
 - name: "MEDIUM | RHEL-08-030090 | PATCH | RHEL 8 audit logs must be group-owned by root to prevent unauthorized read access."
@@ -225,6 +213,7 @@
     - permissions
     - log
     - auditd
+  notify: Restart auditd
   ansible.builtin.lineinfile:
     path: /etc/audit/auditd.conf
     regexp: '^log_group'
@@ -246,21 +235,9 @@
     - log
     - auditd
   block:
-    - name: "MEDIUM | RHEL-08-030100 | AUDIT | RHEL 8 audit log directory must be owned by root to prevent unauthorized read access. | Get audit log directory"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep -iw log_file /etc/audit/auditd.conf | cut -f3 -d" " | sed 's,/*[^/]\+/*$,,'
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      failed_when: false
-      register: discovered_audit_log_dir_owner
-
     - name: "MEDIUM | RHEL-08-030100 | PATCH | RHEL 8 audit log directory must be owned by root to prevent unauthorized read access. | Set audit log dir owner"
-      when: discovered_audit_log_dir_owner.stdout | length > 0
       ansible.builtin.file:
-        path: "{{ discovered_audit_log_dir_owner.stdout }}"
+        path: "{{ prelim_auditd_logfile | dirname }}"
         owner: root
         state: directory
         mode: 'go-rwx'
@@ -282,21 +259,9 @@
     - log
     - auditd
   block:
-    - name: "MEDIUM | RHEL-08-030110 | AUDIT | RHEL 8 audit log directory must be group-owned by root to prevent unauthorized read access. | Get audit log directory"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep -iw log_file /etc/audit/auditd.conf | cut -f3 -d" " | sed 's,/*[^/]\+/*$,,'
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      failed_when: false
-      register: discovered_audit_log_dir_group_owner
-
     - name: "MEDIUM | RHEL-08-030110 | PATCH | RHEL 8 audit log directory must be group-owned by root to prevent unauthorized read access. | Set audit log dir group"
-      when: discovered_audit_log_dir_group_owner.stdout | length > 0
       ansible.builtin.file:
-        path: "{{ discovered_audit_log_dir_group_owner.stdout }}"
+        path: "{{ prelim_auditd_logfile | dirname }}"
         group: root
         state: directory
         mode: 'go-rwx'
@@ -317,21 +282,9 @@
     - log
     - auditd
   block:
-    - name: "MEDIUM | RHEL-08-030120 | AUDIT | RHEL 8 audit log directory must have a mode of 0700 or less permissive to prevent unauthorized read access. | Get audit log directory"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep -iw log_file /etc/audit/auditd.conf | cut -f3 -d" " | sed 's,/*[^/]\+/*$,,'
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      failed_when: false
-      register: discovered_audit_log_dir_perms
-
     - name: "MEDIUM | RHEL-08-030120 | PATCH | RHEL 8 audit log directory must have a mode of 0700 or less permissive to prevent unauthorized read access. | Set audit log dir perms"
-      when: discovered_audit_log_dir_perms.stdout | length > 0
       ansible.builtin.file:
-        path: "{{ discovered_audit_log_dir_perms.stdout }}"
+        path: "{{ prelim_auditd_logfile | dirname }}"
         mode: 'go-rwx'
         state: directory
 
@@ -1408,7 +1361,7 @@
     - auditd
   ansible.builtin.file:
     path: "{{ item }}"
-    owner: root
+    group: root
   loop: "{{ rhel8stig_audit_bins }}"
 
 - name: "MEDIUM | RHEL-08-030650 | PATCH | RHEL 8 must use cryptographic mechanisms to protect the integrity of audit tools."
@@ -1476,19 +1429,8 @@
   vars:
     warn_control_id: "MEDIUM | RHEL-08-030660"
   block:
-    - name: "MEDIUM | RHEL-08-030660 | AUDIT | RHEL 8 must allocate audit record storage capacity to store at least one week of audit records, when audit records are not immediately sent to a central audit record storage facility. | Get audit log partition"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep log_file /etc/audit/auditd.conf | grep -v max | awk '{print $3}' | sed 's|\(.*\)/.*|\1|'
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      failed_when: false
-      register: discovered_audit_log_path
-
     - name: "MEDIUM | RHEL-08-030660 | AUDIT | RHEL 8 must allocate audit record storage capacity to store at least one week of audit records, when audit records are not immediately sent to a central audit record storage facility. | Get size of audit log partition"
-      ansible.builtin.command: "df -h {{ discovered_audit_log_path.stdout }}"
+      ansible.builtin.command: "df -h {{ prelim_auditd_logfile | dirname }}"
       changed_when: false
       check_mode: false
       failed_when: false
@@ -1498,7 +1440,7 @@
       ansible.builtin.debug:
         msg:
           - "WARNING!! Below is the path and size of the partiion for the audit logs. Please make sure there is enough disk space for logs and logs are on their own partition"
-          - "Path: {{ discovered_audit_log_path.stdout }}"
+          - "Path: {{ prelim_auditd_logfile | dirname }}"
           - "Disk Space: {{ discovered_audit_log_partition.stdout }}"
 
     - name: "MEDIUM | RHEL-08-030660 | AUDIT | RHEL 8 must allocate audit record storage capacity to store at least one week of audit records, when audit records are not immediately sent to a central audit record storage facility. | Message out partition size"
@@ -1549,10 +1491,35 @@
     - V-230479
     - auditd
     - rsyslog
-  ansible.builtin.lineinfile:
-    path: /etc/rsyslog.conf
-    regexp: '^.*\@\@'
-    line: "*.* {{ rhel8stig_remotelog_server_protocol }}{{ rhel8stig_remotelog_server }}:{{ rhel8stig_remotelog_server_port }}"
+  vars:
+    warn_control_id: "MEDIUM | RHEL-08-030690"
+  block:
+    - name: "MEDIUM | RHEL-08-030690 | PATCH | The RHEL 8 audit records must be off-loaded onto a different system or storage media from the system being audited. | Set the remote log server"
+      when: rhel8stig_remotelog_server | length > 0
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.conf
+        regexp: '^\*\.\*\s+(@@?|:omrelp:)'
+        line: "*.* {{ rhel8stig_remotelog_server_protocol }}{{ rhel8stig_remotelog_server }}:{{ rhel8stig_remotelog_server_port }}"
+        validate: rsyslogd -N1 -f %s
+      notify: Restart rsyslog
+
+    - name: "MEDIUM | RHEL-08-030690 | PATCH | The RHEL 8 audit records must be off-loaded onto a different system or storage media from the system being audited. | Remove the placeholder forwarder written by earlier releases"
+      when: rhel8stig_remotelog_server != '10.10.10.10'
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.conf
+        regexp: '^\*\.\*\s+@@?10\.10\.10\.10:9999$'
+        state: absent
+      notify: Restart rsyslog
+
+    - name: "MEDIUM | RHEL-08-030690 | PATCH | The RHEL 8 audit records must be off-loaded onto a different system or storage media from the system being audited. | Warn when no remote log server is set"
+      when: rhel8stig_remotelog_server | length == 0
+      ansible.builtin.debug:
+        msg: "Warning!! rhel8stig_remotelog_server is not set, so no remote forwarding was configured. Set it to your log server, or confirm how audit records leave this host, to meet RHEL-08-030690"
+
+    - name: "MEDIUM | RHEL-08-030690 | PATCH | The RHEL 8 audit records must be off-loaded onto a different system or storage media from the system being audited. | Warn count"
+      when: rhel8stig_remotelog_server | length == 0
+      ansible.builtin.import_tasks:
+        file: warning_facts.yml
 
 - name: "MEDIUM | RHEL-08-030700 | PATCH | RHEL 8 must take appropriate action when the internal event queue is full."
   when: rhel8stig_030700
@@ -1585,13 +1552,34 @@
     - V-230481
     - auditd
     - rsyslog
-  ansible.builtin.lineinfile:
-    path: /etc/rsyslog.conf
-    regexp: "{{ item.regexp }}"
-    line: "{{ item.line }}"
-  loop:
-    - { regexp: '^\$DefaultNetstreamDriver', line: '$DefaultNetstreamDriver gtls' }
-    - { regexp: '^\$ActionSendStreamDriverMode', line: '$ActionSendStreamDriverMode 1' }
+  block:
+    - name: "MEDIUM | RHEL-08-030710 | PATCH | RHEL 8 must encrypt the transfer of audit records off-loaded onto a different system or media from the system being audited. | Find directives placed after the forwarding action"
+      ansible.builtin.command: >-
+        awk '/^\*\.\*[[:space:]]+(@@?|:omrelp:)/ { if (!a) a = NR } /^\$(DefaultNetstreamDriver|ActionSendStreamDriverMode)[[:space:]]/ { if (a && NR > a) print substr($1, 2) }' /etc/rsyslog.conf
+      changed_when: false
+      check_mode: false
+      register: discovered_rsyslog_030710_misordered
+
+    - name: "MEDIUM | RHEL-08-030710 | PATCH | RHEL 8 must encrypt the transfer of audit records off-loaded onto a different system or media from the system being audited. | Remove directives placed after the forwarding action"
+      when: discovered_rsyslog_030710_misordered.stdout_lines | length > 0
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.conf
+        regexp: '^\${{ item }}\s'
+        state: absent
+      loop: "{{ discovered_rsyslog_030710_misordered.stdout_lines | unique }}"
+      notify: Restart rsyslog
+
+    - name: "MEDIUM | RHEL-08-030710 | PATCH | RHEL 8 must encrypt the transfer of audit records off-loaded onto a different system or media from the system being audited. | Set the directives before the forwarding action"
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        insertbefore: '^\*\.\*\s+(@@?|:omrelp:)'
+        validate: rsyslogd -N1 -f %s
+      loop:
+        - { regexp: '^\$DefaultNetstreamDriver\s', line: '$DefaultNetstreamDriver gtls' }
+        - { regexp: '^\$ActionSendStreamDriverMode\s', line: '$ActionSendStreamDriverMode 1' }
+      notify: Restart rsyslog
 
 - name: "MEDIUM | RHEL-08-030720 | PATCH | RHEL 8 must authenticate the remote logging server for off-loading audit logs."
   when: rhel8stig_030720
@@ -1606,11 +1594,33 @@
     - V-230482
     - auditd
     - rsyslog
-  ansible.builtin.lineinfile:
-    path: /etc/rsyslog.conf
-    regexp: '^\$ActionSendStreamDriverAuthMode'
-    line: "$ActionSendStreamDriverAuthMode x509/name"
-  notify: Restart auditd
+  block:
+    - name: "MEDIUM | RHEL-08-030720 | PATCH | RHEL 8 must authenticate the remote logging server for off-loading audit logs. | Find directives placed after the forwarding action"
+      ansible.builtin.command: >-
+        awk '/^\*\.\*[[:space:]]+(@@?|:omrelp:)/ { if (!a) a = NR } /^\$(ActionSendStreamDriverAuthMode)[[:space:]]/ { if (a && NR > a) print substr($1, 2) }' /etc/rsyslog.conf
+      changed_when: false
+      check_mode: false
+      register: discovered_rsyslog_030720_misordered
+
+    - name: "MEDIUM | RHEL-08-030720 | PATCH | RHEL 8 must authenticate the remote logging server for off-loading audit logs. | Remove directives placed after the forwarding action"
+      when: discovered_rsyslog_030720_misordered.stdout_lines | length > 0
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.conf
+        regexp: '^\${{ item }}\s'
+        state: absent
+      loop: "{{ discovered_rsyslog_030720_misordered.stdout_lines | unique }}"
+      notify: Restart rsyslog
+
+    - name: "MEDIUM | RHEL-08-030720 | PATCH | RHEL 8 must authenticate the remote logging server for off-loading audit logs. | Set the directives before the forwarding action"
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        insertbefore: '^\*\.\*\s+(@@?|:omrelp:)'
+        validate: rsyslogd -N1 -f %s
+      loop:
+        - { regexp: '^\$ActionSendStreamDriverAuthMode\s', line: '$ActionSendStreamDriverAuthMode x509/name' }
+      notify: Restart rsyslog
 
 - name: "MEDIUM | RHEL-08-030730 | PATCH | RHEL 8 must take action when allocated audit record storage volume reaches 75 percent of the repository maximum audit record storage capacity."
   when: rhel8stig_030730
@@ -1623,10 +1633,19 @@
     - SV-230483r971542_rule
     - V-230483
     - auditd
-  ansible.builtin.lineinfile:
-    path: /etc/audit/auditd.conf
-    regexp: (?i)^#?\s*space_left\s*='
-    line: 'space_left = 25%'
+  notify: Restart auditd
+  block:
+    - name: "MEDIUM | RHEL-08-030730 | PATCH | RHEL 8 must take action when allocated audit record storage volume reaches 75 percent of the repository maximum audit record storage capacity. | Remove other space_left values"
+      ansible.builtin.lineinfile:
+        path: /etc/audit/auditd.conf
+        regexp: '^\s*space_left\s*=(?!\s*25%\s*$)'
+        state: absent
+
+    - name: "MEDIUM | RHEL-08-030730 | PATCH | RHEL 8 must take action when allocated audit record storage volume reaches 75 percent of the repository maximum audit record storage capacity. | Set space_left"
+      ansible.builtin.lineinfile:
+        path: /etc/audit/auditd.conf
+        regexp: '(?i)^#?\s*space_left\s*='
+        line: 'space_left = 25%'
 
 - name: "MEDIUM | RHEL-08-030731 | PATCH | RHEL 8 must notify the System Administrator (SA) and Information System Security Officer (ISSO) (at a minimum) when allocated audit record storage volume 75 percent utilization."
   when: rhel8stig_030731
@@ -1639,6 +1658,7 @@
     - SV-244543r971542_rule
     - V-244543
     - auditd
+  notify: Restart auditd
   ansible.builtin.lineinfile:
     path: /etc/audit/auditd.conf
     regexp: '^space_left_action ='

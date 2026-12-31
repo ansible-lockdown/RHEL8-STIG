@@ -3,10 +3,14 @@
 name: Molecule
 
 on:  # yamllint disable-line rule:truthy
+  # Branch lists cover both repository models so this file needs no edit when it is
+  # overlaid between the private role and the public mirror, matching the convention the
+  # pipeline workflows already use: the private role has `latest` and `benchmark_*`, the
+  # public mirror has `devel` and `main`.
   push:
     branches:
-      - devel
       - main
+      - latest
     paths:
       - 'defaults/**'
       - 'handlers/**'
@@ -19,6 +23,8 @@ on:  # yamllint disable-line rule:truthy
       - '.github/workflows/molecule.yml'
   pull_request:
     branches:
+      - latest
+      - benchmark*
       - devel
       - main
     paths:
@@ -65,10 +71,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v7.1.0
         with:
           # Controller-side only. ansible-core 2.16 supports a 3.10-3.12 controller.
           python-version: "3.12"
@@ -116,7 +122,7 @@ jobs:
       # expected in a container. The real gate is converge finishing failed=0.
       - name: Upload goss audit output
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: molecule-audit-${{ matrix.scenario }}
           path: molecule_audit_output/

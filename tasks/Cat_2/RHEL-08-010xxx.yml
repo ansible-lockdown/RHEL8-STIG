@@ -836,9 +836,7 @@
       loop: "{{ discovered_library_file_perms.stdout_lines }}"
 
 - name: "MEDIUM | RHEL-08-010331 | PATCH | RHEL 8 library directories must have mode 755 or less permissive."
-  when:
-    - rhel8stig_010331
-    - rhel8stig_disruption_high
+  when: rhel8stig_010331
   tags:
     - RHEL-08-010331
     - CAT2
@@ -848,22 +846,48 @@
     - V-251707
     - NIST800-53R4_CM-5
   block:
-    - name: "MEDIUM | RHEL-08-010331 | AUDIT | RHEL 8 library directories must have mode 755 or less permissive."
-      ansible.builtin.shell: |
-        set -o pipefail
-        find -L /lib /lib64 /usr/lib /usr/lib64 -perm /022 -type d -exec ls -l {} \; | awk '{ print $NF}'
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
+    - name: "MEDIUM | RHEL-08-010331 | AUDIT | RHEL 8 library directories must have mode 755 or less permissive. | Find library directories writable by group or other"
+      ansible.builtin.command:
+        argv:
+          - find
+          - /lib
+          - /lib64
+          - /usr/lib
+          - /usr/lib64
+          - -perm
+          - /022
+          - -type
+          - d
       changed_when: false
       check_mode: false
       failed_when: discovered_library_directory_perms.rc not in [ 0, 1 ]
       register: discovered_library_directory_perms
 
     - name: "MEDIUM | RHEL-08-010331 | PATCH | RHEL 8 library directories must have mode 755 or less permissive."
-      when: discovered_library_directory_perms.stdout | length > 0
+      when:
+        - rhel8stig_disruption_high
+        - discovered_library_directory_perms.stdout | length > 0
       ansible.builtin.file:
         path: "{{ item }}"
+        mode: 'go-w'
       loop: "{{ discovered_library_directory_perms.stdout_lines }}"
+
+    - name: "MEDIUM | RHEL-08-010331 | WARN | RHEL 8 library directories must have mode 755 or less permissive."
+      when:
+        - not rhel8stig_disruption_high
+        - discovered_library_directory_perms.stdout | length > 0
+      vars:
+        warn_control_id: "MEDIUM | RHEL-08-010331"
+      block:
+        - name: "MEDIUM | RHEL-08-010331 | WARN | RHEL 8 library directories must have mode 755 or less permissive. | Warning"
+          ansible.builtin.debug:
+            msg: |
+              Warning!! These library directories are writable by group or other. rhel8stig_disruption_high is false, so they were not changed. Run 'chmod go-w' on each or set rhel8stig_disruption_high: true
+              {{ discovered_library_directory_perms.stdout_lines }}
+
+        - name: "MEDIUM | RHEL-08-010331 | WARN | RHEL 8 library directories must have mode 755 or less permissive. | Warning count"
+          ansible.builtin.import_tasks:
+            file: warning_facts.yml
 
 - name: "MEDIUM | RHEL-08-010340 | PATCH | RHEL 8 library files must be owned by root."
   when: rhel8stig_010340
@@ -972,11 +996,20 @@
     warn_control_id: "MEDIUM | RHEL-08-010351"
   block:
     - name: "MEDIUM | RHEL-08-010351 | AUDIT | RHEL 8 library directories must be group-owned by root or a system account."
-      ansible.builtin.shell: |
-        set -o pipefail
-        find -L /lib /lib64 /usr/lib /usr/lib64 -uid +1000 -type d -exec ls {} \;
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
+      ansible.builtin.command:
+        argv:
+          - find
+          - /lib
+          - /lib64
+          - /usr/lib
+          - /usr/lib64
+          - '!'
+          - -group
+          - root
+          - -type
+          - d
+          - -printf
+          - '%p %g\n'
       changed_when: false
       check_mode: false
       failed_when: discovered_lib_dirs_group.rc not in [ 0, 1 ]
@@ -986,7 +1019,7 @@
       when: discovered_lib_dirs_group.stdout | length > 0
       ansible.builtin.debug:
         msg: |
-            "Warning!! Please validate group ownership of the following library directories
+            "Warning!! These library directories are not group-owned by root (path and group). Confirm each group is a required system account or run 'chgrp root' on the directory
              {{ discovered_lib_dirs_group.stdout_lines }}"
 
     - name: "MEDIUM | RHEL-08-010351 | WARN | RHEL 8 library directories must be group-owned by root or a system account."
@@ -1027,10 +1060,18 @@
       ansible.builtin.package:
         name: aide
         state: present
+      notify: Build_aide_db
 
-    - name: "MEDIUM | RHEL-08-010359 | PATCH | The RHEL 8 operating system must use a file integrity tool to verify correct operation of all security functions. | Check DB"
-      ansible.builtin.command: echo "Set Aide DB setup for handler"
-      changed_when: false
+    - name: "MEDIUM | RHEL-08-010359 | AUDIT | The RHEL 8 operating system must use a file integrity tool to verify correct operation of all security functions. | Check for the AIDE database"
+      ansible.builtin.stat:
+        path: "{{ rhel8stig_aide_db_file }}"
+      register: discovered_aide_db_present
+
+    - name: "MEDIUM | RHEL-08-010359 | PATCH | The RHEL 8 operating system must use a file integrity tool to verify correct operation of all security functions. | Initialize a missing AIDE database"
+      when: not discovered_aide_db_present.stat.exists or rhel8stig_aide_db_recreate
+      ansible.builtin.debug:
+        msg: "{{ rhel8stig_aide_db_file }} is missing or a rebuild is forced; the Build_aide_db handler initializes it."
+      changed_when: true
       notify: Build_aide_db
 
 - name: "MEDIUM | RHEL-08-010360 | PATCH | The RHEL 8 file integrity tool must notify the system administrator when changes to the baseline configuration or anomalies in the operation of any security functions are discovered within an organizationally defined frequency."
@@ -2034,10 +2075,8 @@
 
 - name: "MEDIUM | RHEL-08-010572 | PATCH | RHEL 8 must prevent files with the setuid and setgid bit set from being executed on the /boot/efi directory."
   when:
-    - item.mount == '/boot/efi'
-    - item.fstype != 'vfat'
     - rhel8stig_010572
-    - "'nosuid' not in item.options.split(',')"
+    - "'/boot/efi' in (ansible_facts['mounts'] | map(attribute='mount'))"
   tags:
     - RHEL-08-010572
     - CAT2
@@ -2048,13 +2087,12 @@
     - V-244530
     - mounts
     - efi
-  ansible.posix.mount:
-    path: "{{ item.mount }}"
-    state: mounted
-    src: "{{ item.device }}"
-    fstype: "{{ item.fstype }}"
-    opts: "{{ item.options }},nosuid"
-  loop: "{{ ansible_facts['mounts'] }}"
+  notify: Remount_boot_efi
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^(\s*[^#\s]\S*\s+/boot/efi\s+\S+\s+)(?!(?:\S*,)?nosuid(?:,|\s|$))(\S+)(.*)$'
+    line: '\1\2,nosuid\3'
+    backrefs: true
 
 - name: "MEDIUM | RHEL-08-010580 | PATCH | RHEL 8 must prevent special devices on non-root local partitions."
   when: rhel8stig_010580
@@ -2111,6 +2149,15 @@
       loop: "{{ discovered_nodev_mounts | default([]) }}"
       loop_control:
         label: "{{ item.mpoint }}"
+
+    - name: "MEDIUM | RHEL-08-010580 | PATCH | RHEL 8 must prevent special devices on non-root local partitions. | Set nodev on /boot/efi in fstab"
+      when: "'/boot/efi' in (ansible_facts['mounts'] | map(attribute='mount'))"
+      notify: Remount_boot_efi
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^(\s*[^#\s]\S*\s+/boot/efi\s+\S+\s+)(?!(?:\S*,)?nodev(?:,|\s|$))(\S+)(.*)$'
+        line: '\1\2,nodev\3'
+        backrefs: true
 
 - name: "MEDIUM | RHEL-08-010590 | PATCH | RHEL 8 must prevent code from being executed on file systems that contain user home directories."
   when: rhel8stig_010590
@@ -2494,15 +2541,17 @@
     - dns
   vars:
     warn_control_id: "MEDIUM | RHEL-08-010680"
+    nsswitch_dns_regex: '^\s*hosts:.*\sdns(\s|$)'
   block:
-    - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Audit the /etc/nsswitch.conf"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep "dns" /etc/nsswitch.conf | grep -v "#"
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
+    - name: "MEDIUM | RHEL-08-010680 | AUDIT | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Read the hosts line of /etc/nsswitch.conf"
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -E
+          - '^[[:space:]]*hosts:'
+          - /etc/nsswitch.conf
       changed_when: false
-      failed_when: false
+      failed_when: discovered_nsswitch_settings.rc not in [0, 1]
       check_mode: false
       register: discovered_nsswitch_settings
 
@@ -2524,13 +2573,41 @@
       check_mode: false
       register: discovered_nameserver_count
 
-    - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Change resolv.conf if dns is not present in nsswitch.conf"
-      when: "'dns' not in discovered_nsswitch_settings.stdout"
-      ansible.builtin.command: echo -n > /etc/resolv.conf && chattr +i /etc/resolv.conf
-      changed_when: true
+    - name: "MEDIUM | RHEL-08-010680 | AUDIT | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Check /etc/resolv.conf"
+      when: discovered_nsswitch_settings.stdout is not search(nsswitch_dns_regex)
+      ansible.builtin.stat:
+        path: /etc/resolv.conf
+      register: discovered_resolv_conf
+
+    - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Empty resolv.conf if dns is not used in nsswitch.conf"
+      when:
+        - discovered_nsswitch_settings.stdout is not search(nsswitch_dns_regex)
+        - discovered_resolv_conf.stat.exists
+        - discovered_resolv_conf.stat.size > 0
+        - rhel8stig_disruption_high
+      ansible.builtin.copy:
+        content: ""
+        dest: /etc/resolv.conf
+        mode: 'u-x,go-wx'
+
+    - name: "MEDIUM | RHEL-08-010680 | WARN | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Warn that resolv.conf is not empty although dns is not used"
+      when:
+        - discovered_nsswitch_settings.stdout is not search(nsswitch_dns_regex)
+        - discovered_resolv_conf.stat.exists
+        - discovered_resolv_conf.stat.size > 0
+        - not rhel8stig_disruption_high
+      block:
+        - name: "MEDIUM | RHEL-08-010680 | WARN | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Warning"
+          ansible.builtin.debug:
+            msg: "Warning!! /etc/nsswitch.conf does not use dns, so /etc/resolv.conf must be empty. It is not, and rhel8stig_disruption_high is false, so it was left unchanged."
+
+        - name: "MEDIUM | RHEL-08-010680 | WARN | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Warning count"
+          ansible.builtin.import_tasks:
+            file: warning_facts.yml
 
     - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Set resolv.conf if dns is set in nsswitch.conf"
       when:
+        - discovered_nsswitch_settings.stdout is search(nsswitch_dns_regex)
         - not rhel8stig_use_resolv_template
         - discovered_networkmanager_status.stdout == '0'
         - discovered_nameserver_count.stdout | int >= 2
@@ -2545,6 +2622,7 @@
 
     - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | Set resolv.conf using a template when not NetworkManager controlled"
       when:
+        - discovered_nsswitch_settings.stdout is search(nsswitch_dns_regex)
         - discovered_networkmanager_status.stdout == '0'
         - rhel8stig_use_resolv_template
       ansible.builtin.template:
@@ -2556,6 +2634,7 @@
 
     - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | If networkmanager is setting resolv.conf, debug msg to audit/change DNS settings in dhcp."
       when:
+        - discovered_nsswitch_settings.stdout is search(nsswitch_dns_regex)
         - discovered_networkmanager_status.stdout != '0' or discovered_nameserver_count.stdout| int < 2
         - not rhel8stig_use_resolv_template
       ansible.builtin.debug:
@@ -2563,16 +2642,14 @@
 
     - name: "MEDIUM | RHEL-08-010680 | PATCH | For RHEL 8 systems using Domain Name Servers (DNS) resolution, at least two name servers must be configured. | If networkmanager is setting resolv.conf, debug msg to audit/change DNS settings in dhcp."
       when:
+        - discovered_nsswitch_settings.stdout is search(nsswitch_dns_regex)
         - discovered_networkmanager_status.stdout != '0' or discovered_nameserver_count.stdout| int < 2
         - not rhel8stig_use_resolv_template
       ansible.builtin.import_tasks:
         file: warning_facts.yml
 
 - name: "MEDIUM | RHEL-08-010690 | AUDIT | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
-  when:
-    - rhel8stig_010690
-    - rhel8stig_disruption_high
-    - rhel8stig_change_user_path
+  when: rhel8stig_010690
   tags:
     - RHEL-08-010690
     - CAT2
@@ -2583,28 +2660,43 @@
     - V-230317
     - complexity-high
   block:
-    - name: "MEDIUM | RHEL-08-010690 | AUDIT | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory. | Find path files"
+    - name: "MEDIUM | RHEL-08-010690 | AUDIT | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory. | Find search paths outside the home directory"
       ansible.builtin.shell: |
         set -o pipefail
-        find "{{ item }}" -maxdepth 1 -type f | xargs grep "PATH=" | cut -d':' -f1 | xargs realpath
+        home='{{ item }}'
+        grep -sHE '^[[:space:]]*(export[[:space:]]+)?PATH=' "$home"/.[!.]* | while IFS= read -r line; do
+          file=${line%%:*}
+          case "$file" in */.bash_history) continue ;; esac
+          val=${line#*PATH=}; val=${val%%;*}; val=${val%%[[:space:]]#*}; val=$(printf '%s' "$val" | tr -d "\"' ")
+          printf '%s\n' "$val" | tr ':' '\n' | while read -r p; do
+            case "$p" in
+              ''|'$PATH'|'${PATH}'|'$HOME'|'$HOME/'*|'${HOME}'|'${HOME}/'*|'~'|'~/'*|"$home"|"$home"/*) ;;
+              *) echo "$file: $p" ;;
+            esac
+          done
+        done
+        exit 0
       args:
         executable: "{{ rhel8stig_shell_executable }}"
-      with_items: "{{ discovered_interactive_users_home.stdout_list }}"
       changed_when: false
-      failed_when: false
       check_mode: false
+      loop: "{{ discovered_interactive_users_home.stdout_lines }}"
       register: discovered_ini_path_grep_list
 
     - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
-      ansible.builtin.debug:
-        msg: You will need to audit and correct executable paths set in "{{ item }}" to contain only paths that resolve to the user's home directory.
-      loop: "{{ discovered_ini_path_grep_list.results | map(attribute='stdout_lines') | list }}"
-
-    - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory."
-      ansible.builtin.import_tasks:
-        file: warning_facts.yml
+      when: discovered_ini_path_grep_list.results | map(attribute='stdout_lines') | flatten | length > 0
       vars:
         warn_control_id: "MEDIUM | RHEL-08-010690"
+      block:
+        - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory. | Warning"
+          ansible.builtin.debug:
+            msg: |
+              Warning!! These initialization files set search paths outside the user's home directory (file: path). Remove them or document them with the ISSO
+              {{ discovered_ini_path_grep_list.results | map(attribute='stdout_lines') | flatten }}
+
+        - name: "MEDIUM | RHEL-08-010690 | WARN | Executable search paths within the initialization files of all local interactive RHEL 8 users must only contain paths that resolve to the system default or the users home directory. | Warning count"
+          ansible.builtin.import_tasks:
+            file: warning_facts.yml
 
 - name: "MEDIUM | RHEL-08-010700 | AUDIT | All RHEL 8 world-writable directories must be owned by root, sys, bin, or an application user."
   when: rhel8stig_010700
@@ -2787,7 +2879,8 @@
 - name: "MEDIUM | RHEL-08-010740 | PATCH | All RHEL 8 local interactive user home directories must be group-owned by the home directory owner’s primary group."
   when:
     - rhel8stig_010740
-    - item.uid is search(discovered_interactive_uids.stdout)
+    - item.uid | int >= min_int_uid | int
+    - item.uid | int in discovered_interactive_uids.stdout_lines | map('int') | list
   tags:
     - RHEL-08-010740
     - CAT2
@@ -2807,9 +2900,7 @@
     label: "{{ item.id }}"
 
 - name: "MEDIUM | RHEL-08-010741 | PATCH | RHEL 8 must be configured so that all files and directories contained in local interactive user home directories are group-owned by a group of which the home directory owner is a member."
-  when:
-    - rhel8stig_010741
-    - item.uid is search(discovered_interactive_uids.stdout)
+  when: rhel8stig_010741
   tags:
     - RHEL-08-010741
     - CAT2
@@ -2819,14 +2910,34 @@
     - SV-244532r1101906_rule
     - V-244532
     - permissions
-  ansible.builtin.file:
-    path: "{{ item.dir }}"
-    group: "{{ item.gid }}"
-    state: directory
-    recurse: true
-  loop: "{{ prelim_captured_passwd_data }}"
-  loop_control:
-    label: "{{ item.id }}"
+  block:
+    - name: "MEDIUM | RHEL-08-010741 | AUDIT | RHEL 8 must be configured so that all files and directories contained in local interactive user home directories are group-owned by a group of which the home directory owner is a member. | Find files whose group the owner is not a member of"
+      when:
+        - item.uid | int >= min_int_uid | int
+        - item.uid | int in discovered_interactive_uids.stdout_lines | map('int') | list
+      ansible.builtin.shell: |
+        set -o pipefail
+        args=""
+        for g in $(id -G {{ item.id | quote }}); do args="$args ! -group $g"; done
+        find {{ item.dir | quote }} $args -print
+      args:
+        executable: "{{ rhel8stig_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_home_foreign_group.rc not in [0, 1]
+      register: discovered_home_foreign_group
+      loop: "{{ prelim_captured_passwd_data }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: "MEDIUM | RHEL-08-010741 | PATCH | RHEL 8 must be configured so that all files and directories contained in local interactive user home directories are group-owned by a group of which the home directory owner is a member. | Set the owner's primary group on those files"
+      ansible.builtin.file:
+        path: "{{ item.1 }}"
+        group: "{{ item.0.item.gid }}"
+        follow: false
+      loop: "{{ discovered_home_foreign_group.results | selectattr('stdout_lines', 'defined') | subelements('stdout_lines') }}"
+      loop_control:
+        label: "{{ item.1 }}"
 
 - name: "MEDIUM | RHEL-08-010760 | PATCH | All RHEL 8 local interactive user accounts must be assigned a home directory upon creation."
   when: rhel8stig_010760
@@ -2865,6 +2976,34 @@
     path: "{{ item }}"
     mode: 'g-wx,o-rwx'
   loop: "{{ prelim_interactive_homedir_ini_files }}"
+
+- name: "MEDIUM | RHEL-08-010770 | PATCH | All RHEL 8 local initialization files must have mode 0740 or less permissive. | Root"
+  when: rhel8stig_010770
+  tags:
+    - RHEL-08-010770
+    - CAT2
+    - CCI-000366
+    - NIST800-53R4_CM-6
+    - SRG-OS-000480-GPOS-00227
+    - SV-230325r1017136_rule
+    - V-230325
+    - complexity-high
+  block:
+    - name: "MEDIUM | RHEL-08-010770 | AUDIT | All RHEL 8 local initialization files must have mode 0740 or less permissive. | Find root initialization files"
+      ansible.builtin.find:
+        paths: /root
+        file_type: file
+        hidden: true
+        patterns: '.*'
+      register: discovered_root_ini_files
+
+    - name: "MEDIUM | RHEL-08-010770 | PATCH | All RHEL 8 local initialization files must have mode 0740 or less permissive. | Set root initialization file modes"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        mode: 'g-wx,o-rwx'
+      loop: "{{ discovered_root_ini_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
 
 - name: "MEDIUM | RHEL-08-010780 | AUDIT | All RHEL 8 local files and directories must have a valid owner."
   when: rhel8stig_010780
