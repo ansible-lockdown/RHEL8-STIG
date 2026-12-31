@@ -51,16 +51,20 @@
 
     - name: "MEDIUM | RHEL-08-040010 | AUDIT | RHEL 8 must not install packages from the Extra Packages for Enterprise Linux (EPEL) repository."
       when: rhel8stig_epel_required
-      ansible.builtin.command: dnf repolist | grep epel
+      ansible.builtin.command:
+        argv:
+          - dnf
+          - -q
+          - repolist
+          - --enabled
       changed_when: false
       check_mode: false
-      failed_when: discovered_epel_repos.rc not in [0, 1]
       register: discovered_epel_repos
 
     - name: "MEDIUM | RHEL-08-040010 | PATCH | RHEL 8 must not install packages from the Extra Packages for Enterprise Linux (EPEL) repository."
       when:
         - rhel8stig_epel_required
-        - discovered_epel_repos.stdout is defined
+        - discovered_epel_repos.stdout is search('(?m)^epel[\\s]')
       ansible.builtin.command: dnf config-manager --disable epel
       changed_when: true
 
@@ -423,85 +427,8 @@
     - { file: blacklist.conf, regexp: '^blacklist bluetooth', line: 'blacklist bluetooth', insertafter: '#blacklist bluetooth kernel module' }
     - { file: bluetooth.conf, regexp: '^install bluetooth', line: 'install bluetooth /bin/false', insertafter: '#blacklist bluetooth kernel module' }
 
-- name: "MEDIUM | RHEL-08-040120 | PATCH | RHEL 8 must mount /dev/shm with the nodev option."
-  when:
-    - rhel8stig_040120
-    - item.mount == '/dev/shm'
-    - "'nodev' not in item.options.split(',')"
-  tags:
-    - CAT2
-    - RHEL-08-040120
-    - CCI-001764
-    - NIST800-53R4_CM-7
-    - SRG-OS-000368-GPOS-00154
-    - SV-230508r958804_rule
-    - V-230508
-    - mounts
-  notify: Systemctl daemon-reload
-  ansible.posix.mount:
-    path: /dev/shm
-    src: "{{ item.device }}"
-    fstype: "{{ item.fstype }}"
-    opts: "{{ item.options }},nodev"
-    state: present
-  loop: "{{ ansible_facts['mounts'] }}"
-  loop_control:
-    label: "{{ item.device }}"
-
-- name: "MEDIUM | RHEL-08-040121 | PATCH | RHEL 8 must mount /dev/shm with the nosuid option."
-  when:
-    - rhel8stig_040121
-    - item.mount == '/dev/shm'
-    - "'nosuid' not in item.options.split(',')"
-  tags:
-    - CAT2
-    - RHEL-08-040121
-    - CCI-001764
-    - NIST800-53R4_CM-7
-    - SRG-OS-000368-GPOS-00154
-    - SV-230509r958804_rule
-    - V-230509
-    - mounts
-  notify: Systemctl daemon-reload
-  ansible.posix.mount:
-    path: /dev/shm
-    src: "{{ item.device }}"
-    fstype: "{{ item.fstype }}"
-    opts: "{{ item.options }},nosuid"
-    state: present
-  loop: "{{ ansible_facts['mounts'] }}"
-  loop_control:
-    label: "{{ item.device }}"
-
-- name: "MEDIUM | RHEL-08-040122 | PATCH | RHEL 8 must mount /dev/shm with the noexec option."
-  when:
-    - rhel8stig_040122
-    - item.mount == '/dev/shm'
-    - "'noexec' not in item.options.split(',')"
-  tags:
-    - CAT2
-    - RHEL-08-040122
-    - CCI-001764
-    - NIST800-53R4_CM-7
-    - SRG-OS-000368-GPOS-00154
-    - SV-230510r958804_rule
-    - V-230510
-    - mounts
-  notify: Systemctl daemon-reload
-  ansible.posix.mount:
-    path: /dev/shm
-    src: "{{ item.device }}"
-    fstype: "{{ item.fstype }}"
-    opts: "{{ item.options }},noexec"
-    state: present
-  loop: "{{ ansible_facts['mounts'] }}"
-  loop_control:
-    label: "{{ item.device }}"
-
-- name: "MEDIUM | RHEL-08-040120 | WARN | RHEL 8 must mount /dev/shm with the nodev option. | No /dev/shm mount"
-  when:
-    - rhel8stig_040120 or rhel8stig_040121 or rhel8stig_040122
-    - ansible_facts['mounts'] | selectattr('mount', 'equalto', '/dev/shm') | list | length == 0
+- name: "MEDIUM | RHEL-08-040120 | PATCH | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options."
+  when: rhel8stig_040120 or rhel8stig_040121 or rhel8stig_040122
   tags:
     - CAT2
     - RHEL-08-040120
@@ -516,16 +443,89 @@
     - V-230508
     - V-230509
     - V-230510
+    - mounts
   vars:
-    warn_control_id: "MEDIUM | RHEL-08-040120-040122"
+    dev_shm_wanted: "{{ (['nodev'] if rhel8stig_040120 else []) + (['nosuid'] if rhel8stig_040121 else []) + (['noexec'] if rhel8stig_040122 else []) }}"
   block:
-    - name: "MEDIUM | RHEL-08-040120 | WARN | RHEL 8 must mount /dev/shm with the nodev option. | Warning"
-      ansible.builtin.debug:
-        msg: "Warning!! You have no /dev/shm mount - the /dev/shm mount option controls cannot be applied"
+    - name: "MEDIUM | RHEL-08-040120 | AUDIT | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Check that /dev/shm is mounted"
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - -no
+          - TARGET
+          - /dev/shm
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_dev_shm_mounted.rc not in [0, 1]
+      register: discovered_dev_shm_mounted
 
-    - name: "MEDIUM | RHEL-08-040120 | WARN | RHEL 8 must mount /dev/shm with the nodev option. | Warning count"
-      ansible.builtin.import_tasks:
-        file: warning_facts.yml
+    - name: "MEDIUM | RHEL-08-040120 | AUDIT | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Read the live /dev/shm options"
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - -no
+          - OPTIONS
+          - /dev/shm
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_dev_shm_live.rc not in [0, 1]
+      register: discovered_dev_shm_live
+
+    - name: "MEDIUM | RHEL-08-040120 | AUDIT | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Read the /etc/fstab options"
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --fstab
+          - -no
+          - OPTIONS
+          - /dev/shm
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_dev_shm_fstab.rc not in [0, 1]
+      register: discovered_dev_shm_fstab
+
+    - name: "MEDIUM | RHEL-08-040120 | AUDIT | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Check that /etc/fstab exists"
+      ansible.builtin.stat:
+        path: /etc/fstab
+      register: discovered_fstab_file
+
+    - name: "MEDIUM | RHEL-08-040120 | PATCH | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Set the /etc/fstab entry"
+      when:
+        - discovered_dev_shm_mounted.rc == 0
+        - discovered_fstab_file.stat.exists or not ansible_check_mode
+        - dev_shm_wanted | difference(dev_shm_current) | length > 0
+      vars:
+        dev_shm_current: "{{ discovered_dev_shm_fstab.stdout.split(',') if discovered_dev_shm_fstab.rc == 0 and discovered_dev_shm_fstab.stdout | length > 0 else ['defaults'] }}"
+      notify: Systemctl daemon-reload
+      ansible.posix.mount:
+        path: /dev/shm
+        src: tmpfs
+        fstype: tmpfs
+        opts: "{{ (dev_shm_current | reject('in', ['dev', 'suid', 'exec']) | list + dev_shm_wanted) | unique | join(',') }}"
+        state: present
+
+    - name: "MEDIUM | RHEL-08-040120 | PATCH | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Remount /dev/shm when the live options are missing"
+      when:
+        - discovered_dev_shm_mounted.rc == 0
+        - discovered_fstab_file.stat.exists or not ansible_check_mode
+        - dev_shm_wanted | difference(discovered_dev_shm_live.stdout.split(',')) | length > 0
+      ansible.posix.mount:
+        path: /dev/shm
+        opts: "{{ dev_shm_wanted | join(',') }}"
+        state: remounted
+
+    - name: "MEDIUM | RHEL-08-040120 | WARN | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | No /dev/shm mount"
+      when: discovered_dev_shm_mounted.rc != 0
+      vars:
+        warn_control_id: "MEDIUM | RHEL-08-040120-040122"
+      block:
+        - name: "MEDIUM | RHEL-08-040120 | WARN | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Warning"
+          ansible.builtin.debug:
+            msg: "Warning!! You have no /dev/shm mount - the /dev/shm mount option controls cannot be applied"
+
+        - name: "MEDIUM | RHEL-08-040120 | WARN | RHEL 8 must mount /dev/shm with the nodev, nosuid and noexec options. | Warning count"
+          ansible.builtin.import_tasks:
+            file: warning_facts.yml
 
 - name: MEDIUM | RHEL-08-040123 | PATCH | RHEL 8 must mount /tmp with the nodev option
   when:
@@ -543,7 +543,7 @@
     - mounts
   notify:
     - Systemctl daemon-reload
-    - Remount_var_tmp
+    - Remount_tmp
   ansible.posix.mount:
     path: /tmp
     src: "{{ item.device }}"
@@ -981,12 +981,37 @@
         name: usbguard
         state: present
 
-    - name: "MEDIUM | RHEL-08-040140 | PATCH | RHEL 8 must block unauthorized peripherals before establishing a connection. | generate policy"
+    - name: "MEDIUM | RHEL-08-040140 | AUDIT | RHEL 8 must block unauthorized peripherals before establishing a connection. | Check for an existing policy"
       when:
         - rhel8stig_040140
         - rhel8stig_040139
-      ansible.builtin.command: usbguard generate-policy > /etc/usbguard/rules.conf
-      changed_when: true
+      ansible.builtin.stat:
+        path: /etc/usbguard/rules.conf
+      register: discovered_usbguard_rules_file
+
+    - name: "MEDIUM | RHEL-08-040140 | AUDIT | RHEL 8 must block unauthorized peripherals before establishing a connection. | Generate a policy from the attached devices"
+      when:
+        - rhel8stig_040140
+        - rhel8stig_040139
+        - not discovered_usbguard_rules_file.stat.exists or discovered_usbguard_rules_file.stat.size == 0
+      ansible.builtin.command: usbguard generate-policy
+      changed_when: false
+      check_mode: false
+      register: discovered_usbguard_policy
+
+    - name: "MEDIUM | RHEL-08-040140 | PATCH | RHEL 8 must block unauthorized peripherals before establishing a connection. | Write the generated policy"
+      when:
+        - rhel8stig_040140
+        - rhel8stig_040139
+        - discovered_usbguard_policy is not skipped
+        - discovered_usbguard_policy.stdout | length > 0
+      notify: Restart usbguard
+      ansible.builtin.copy:
+        content: "{{ discovered_usbguard_policy.stdout }}\n"
+        dest: /etc/usbguard/rules.conf
+        owner: root
+        group: root
+        mode: 'u-x,go-rwx'
 
     - name: "MEDIUM | RHEL-08-040141 | PATCH | RHEL 8 must enable the USBGuard. | Start/Enable service"
       when:
@@ -1144,6 +1169,40 @@
         reload: "{{ rhel8stig_sysctl_reload }}"
         sysctl_set: true
         sysctl_file: "{{ rhel8stig_sysctl_file }}"
+
+- name: "MEDIUM | RHEL-08-040210 | WARN | IPv6 is enabled but the IPv6 controls are off"
+  when:
+    - not rhel8stig_ipv6_required
+    - rhel8stig_040210 or rhel8stig_040240 or rhel8stig_040250 or rhel8stig_040260 or rhel8stig_040261 or rhel8stig_040262 or rhel8stig_040280
+  tags:
+    - RHEL-08-040210
+    - RHEL-08-040240
+    - RHEL-08-040250
+    - RHEL-08-040260
+    - RHEL-08-040261
+    - RHEL-08-040262
+    - RHEL-08-040280
+    - CAT2
+  block:
+    - name: "MEDIUM | RHEL-08-040210 | AUDIT | IPv6 is enabled but the IPv6 controls are off | Read net.ipv6.conf.all.disable_ipv6"
+      ansible.builtin.command: sysctl -n net.ipv6.conf.all.disable_ipv6
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      register: discovered_ipv6_disabled
+
+    - name: "MEDIUM | RHEL-08-040210 | WARN | IPv6 is enabled but the IPv6 controls are off"
+      when: discovered_ipv6_disabled.stdout | trim == '0'
+      vars:
+        warn_control_id: "MEDIUM | RHEL-08-040210"
+      block:
+        - name: "MEDIUM | RHEL-08-040210 | WARN | IPv6 is enabled but the IPv6 controls are off | Warning"
+          ansible.builtin.debug:
+            msg: "Warning!! IPv6 is enabled on this host, but rhel8stig_ipv6_required is false, so RHEL-08-040210, RHEL-08-040240, RHEL-08-040250, RHEL-08-040260, RHEL-08-040261, RHEL-08-040262 and RHEL-08-040280 were not applied. Set rhel8stig_ipv6_required: true to apply them, or disable IPv6."
+
+        - name: "MEDIUM | RHEL-08-040210 | WARN | IPv6 is enabled but the IPv6 controls are off | Warning count"
+          ansible.builtin.import_tasks:
+            file: warning_facts.yml
 
 - name: "MEDIUM | RHEL-08-040210 | PATCH | RHEL 8 must prevent IPv6 Internet Control Message Protocol (ICMP) redirect messages from being accepted."
   when:

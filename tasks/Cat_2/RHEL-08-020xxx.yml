@@ -621,17 +621,15 @@
 
     - name: "MEDIUM | RHEL-08-020030 | PATCH | RHEL 8 must enable a user session lock until that user re-establishes access using established identification and authentication procedures for graphical user sessions. | Set if does not exist"
       when: discovered_lock_enabled.stdout | length == 0
-      ansible.builtin.lineinfile:
+      community.general.ini_file:
         path: /etc/dconf/db/local.d/00-screensaver
-        create: true
-        regexp: '^lock-enabled'
+        section: org/gnome/desktop/screensaver
+        option: lock-enabled
+        value: 'true'
+        no_extra_spaces: true
         owner: root
         group: root
         mode: 'u-x,go-wx'
-        line: |
-          [org/gnome/desktop/screensaver]
-          # Set this to true to lock the screen when the screensaver activates
-          lock-enabled=true
       notify: Dconf update
 
 - name: "MEDIUM | RHEL-08-020031 | PATCH | RHEL 8 must initiate a session lock for graphical user interfaces when the screensaver is activated."
@@ -650,11 +648,14 @@
     - SV-244535r1017342_rule
     - V-244535
     - dconf
-  ansible.builtin.copy:
-    dest: /etc/dconf/db/local.d/00-screensaver
-    content: |
-      [org/gnome/desktop/screensaver]
-      lock-delay=uint32 5
+  community.general.ini_file:
+    path: /etc/dconf/db/local.d/00-screensaver
+    section: org/gnome/desktop/screensaver
+    option: lock-delay
+    value: uint32 5
+    no_extra_spaces: true
+    owner: root
+    group: root
     mode: 'u-x,go-wx'
   notify: Dconf update
 
@@ -808,17 +809,15 @@
 
     - name: "MEDIUM | RHEL-08-020060 | PATCH | RHEL 8 must automatically lock graphical user sessions after 10 minutes of inactivity. | Set idle-delay if doesn't exist"
       when: discovered_idle_delay_param.stdout_lines | length == 0
-      ansible.builtin.lineinfile:
+      community.general.ini_file:
         path: /etc/dconf/db/local.d/00-screensaver
-        create: true
+        section: org/gnome/desktop/session
+        option: idle-delay
+        value: uint32 600
+        no_extra_spaces: true
         owner: root
         group: root
         mode: 'u-x,g-wx,o-rwx'
-        regexp: '^idle-delay'
-        line: |
-          [org/gnome/desktop/session]
-          # Set the lock time out to 600 seconds before the session is considered idle
-          idle-delay=uint32 600
       notify: Dconf update
 
     - name: "MEDIUM | RHEL-08-020060 | PATCH | RHEL 8 must automatically lock graphical user sessions after 10 minutes of inactivity. | Set idle-delay if exists"
@@ -896,12 +895,14 @@
     - SV-244539r1069325_rule
     - V-244539
     - dconf
-  ansible.builtin.copy:
-    ansible.builtin.lineinfile:
+  ansible.builtin.lineinfile:
     path: /etc/dconf/db/local.d/locks/session
     regexp: '#?.*lock-enabled'
     line: '/org/gnome/desktop/screensaver/lock-enabled'
+    owner: root
+    group: root
     mode: 'u-x,go-wx'
+    create: true
   notify: Dconf update
 
 - name: "MEDIUM | RHEL-08-020090 | PATCH | RHEL 8 must map the authenticated identity to the user or group account for PKI-based authentication."
@@ -917,18 +918,18 @@
     - SV-230355r1017168_rule
     - V-230355
     - authentication
-  ansible.builtin.lineinfile:
+  community.general.ini_file:
     path: "{{ rhel8stig_sssd_conf }}"
-    regexp: "{{ item.regexp }}"
-    line: "{{ item.line }}"
+    section: "{{ rhel8stig_sssd_certmap }}"
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
     owner: root
     group: root
     mode: 'u-x,go-rwx'
   loop:
-    - { regexp: '^\[{{ rhel8stig_sssd_certmap }}\]', line: '[{{ rhel8stig_sssd_certmap }}]' }
-    - { regexp: '^matchrule\s*=', line: 'matchrule {{ rhel8stig_sssd_matchrule }}' }
-    - { regexp: '^maprule = {{ rhel8stig_sssd_maprule }}', line: 'maprule = {{ rhel8stig_sssd_maprule }}' }
-    - { regexp: 'domains = {{ rhel8stig_sssd_domains }}', line: 'domains = {{ rhel8stig_sssd_domains }}' }
+    - { option: matchrule, value: "{{ rhel8stig_sssd_matchrule | regex_replace('^=\\s*', '') }}" }
+    - { option: maprule, value: "{{ rhel8stig_sssd_maprule }}" }
+    - { option: domains, value: "{{ rhel8stig_sssd_domains }}" }
   notify: Restart sssd
 
 - name: "MEDIUM | RHEL-08-020100 | PATCH | RHEL 8 must ensure the password complexity module is enabled in the password-auth file."
@@ -1146,7 +1147,7 @@
     - name: "MEDIUM | RHEL-08-020180 | AUDIT | RHEL 8 passwords must have a 24 hours/1 day minimum password lifetime restriction in /etc/shadow. | Get list of users"
       ansible.builtin.shell: |
         set -o pipefail
-        awk -F: '$1 !~ /^root$/ && $2 !~ /^[!*]/ && $4 < 1 {print $1}' /etc/shadow
+        awk -F: '($1 == "root" || $2 !~ /^[!*]/) && $4 < 1 {print $1}' /etc/shadow
       args:
         executable: "{{ rhel8stig_shell_executable }}"
       changed_when: false
@@ -1189,10 +1190,20 @@
     - SV-230366r1038967_rule
     - V-230366
     - login
-  ansible.builtin.lineinfile:
-    path: /etc/login.defs
-    regexp: ^#?PASS_MAX_DAYS
-    line: "PASS_MAX_DAYS {{ rhel8stig_login_defaults_pass_max_days }}"
+  block:
+    - name: "MEDIUM | RHEL-08-020200 | AUDIT | RHEL 8 user account passwords must have a 60-day maximum password lifetime restriction. | Read login.defs"
+      ansible.builtin.slurp:
+        src: /etc/login.defs
+      register: discovered_login_defs
+
+    - name: "MEDIUM | RHEL-08-020200 | PATCH | RHEL 8 user account passwords must have a 60-day maximum password lifetime restriction. | Set PASS_MAX_DAYS"
+      vars:
+        discovered_pass_max_days: "{{ (discovered_login_defs.content | b64decode | regex_findall('(?m)^[ \\t]*PASS_MAX_DAYS[ \\t]+([^ \\t\\n#]+)') | last) | default('', true) }}"
+      when: not (discovered_pass_max_days is match('^[0-9]+$') and 1 <= discovered_pass_max_days | int <= rhel8stig_login_defaults_pass_max_days | int)
+      ansible.builtin.lineinfile:
+        path: /etc/login.defs
+        regexp: '^\s*PASS_MAX_DAYS\s'
+        line: "PASS_MAX_DAYS {{ rhel8stig_login_defaults_pass_max_days }}"
 
 - name: "MEDIUM | RHEL-08-020210 | PATCH | RHEL 8 user account passwords must be configured so that existing passwords are restricted to a 60-day maximum lifetime."
   when:
@@ -1211,9 +1222,10 @@
     - password
   block:
     - name: "MEDIUM | RHEL-08-020210 | AUDIT | RHEL 8 user account passwords must be configured so that existing passwords are restricted to a 60-day maximum lifetime. | Get list of users"
-      ansible.builtin.command: "awk -F: '$1 !~ /^root$/ && $2 !~ /^[!*]/ && $5 > 60 {print $1}' /etc/shadow"
+      ansible.builtin.command: "awk -F: 'NR == FNR {uid[$1] = $3; next} ($1 in uid) && ($1 == \"root\" || (uid[$1] >= {{ min_int_uid }} && uid[$1] <= {{ max_int_uid }})) && ($5 == \"\" || $5 <= 0 || $5 > {{ rhel8stig_login_defaults_pass_max_days }}) {print $1}' /etc/passwd /etc/shadow"
       check_mode: false
-      changed_when: discovered_max_lifetime_users.stdout | length > 0
+      changed_when: false
+      failed_when: discovered_max_lifetime_users.rc not in [ 0, 1 ]
       no_log: true
       register: discovered_max_lifetime_users
 
@@ -1223,7 +1235,7 @@
       loop: "{{ discovered_max_lifetime_users.stdout_lines }}"
 
     - name: "MEDIUM | RHEL-08-020210 | PATCH | RHEL 8 user account passwords must be configured so that existing passwords are restricted to a 60-day maximum lifetime. | Set 60 max lifetime"
-      ansible.builtin.command: chage -M 60 {{ item }}
+      ansible.builtin.command: chage -M {{ rhel8stig_login_defaults_pass_max_days }} {{ item }}
       changed_when: true
       loop: "{{ discovered_max_lifetime_users.stdout_lines }}"
 
@@ -1406,21 +1418,24 @@
     - V-230373
     - useradd
   block:
-    - name: "MEDIUM | RHEL-08-20260 | AUDIT | RHEL 8 account identifiers (individuals, groups, roles, and devices) must disabled after 35 days of inactivity. | Get current"
-      ansible.builtin.shell: |
-        set -o pipefail
-        grep -i inactive /etc/default/useradd | cut -d = -f2 | grep -v 35
-      args:
-        executable: "{{ rhel8stig_shell_executable }}"
-      changed_when: false
-      check_mode: false
-      failed_when: discovered_current_useradd_inactive.rc not in [ 0, 1 ]
-      register: discovered_current_useradd_inactive
+    - name: "MEDIUM | RHEL-08-020260 | AUDIT | RHEL 8 account identifiers (individuals, groups, roles, and devices) must be disabled after 35 days of inactivity. | Read useradd defaults"
+      ansible.builtin.slurp:
+        src: /etc/default/useradd
+      failed_when: false
+      register: discovered_useradd_defaults
 
-    - name: "MEDIUM | RHEL-08-20260 | PATCH | RHEL 8 account identifiers (individuals, groups, roles, and devices) must disabled after 35 days of inactivity. | Set current"
-      when: discovered_current_useradd_inactive.stdout | length > 0
-      ansible.builtin.command: useradd -D -f 35
-      changed_when: true
+    - name: "MEDIUM | RHEL-08-020260 | PATCH | RHEL 8 account identifiers (individuals, groups, roles, and devices) must be disabled after 35 days of inactivity. | Set INACTIVE"
+      vars:
+        discovered_inactive_value: "{{ (discovered_useradd_defaults.content | default('') | b64decode | regex_findall('(?m)^[ \\t]*INACTIVE[ \\t]*=[ \\t]*([^ \\t\\n#]*)') | last) | default('', true) }}"
+      when: not (discovered_inactive_value is match('^[0-9]+$') and discovered_inactive_value | int <= rhel8stig_user_inactive_days | int)
+      ansible.builtin.lineinfile:
+        path: /etc/default/useradd
+        regexp: '^\s*INACTIVE\s*='
+        line: "INACTIVE={{ rhel8stig_user_inactive_days }}"
+        create: true
+        owner: root
+        group: root
+        mode: 'u-x,go-wx'
 
 - name: "MEDIUM | RHEL-08-020270 | AUDIT | RHEL 8 must automatically expire temporary accounts within 72 hours."
   when: rhel8stig_020270
@@ -1487,6 +1502,7 @@
     - SV-230376r1069307_rule
     - V-230376
     - sssd
+  notify: Restart sssd
   ansible.builtin.lineinfile:
     path: "{{ rhel8stig_sssd_conf }}"
     regexp: "{{ item.regexp }}"
@@ -1510,10 +1526,38 @@
     - SV-230377r1017188_rule
     - V-230377
     - pwquality
-  ansible.builtin.lineinfile:
-    path: /etc/security/pwquality.conf
-    regexp: '^#?\s*dictcheck'
-    line: "dictcheck = {{ rhel8stig_password_complexity_dictcheck }}"
+  block:
+    - name: "MEDIUM | RHEL-08-020300 | AUDIT | RHEL 8 must prevent the use of dictionary words for passwords. | Find pwquality configuration snippets"
+      ansible.builtin.find:
+        paths: /etc/security/pwquality.conf.d/
+        patterns: '*.conf'
+      check_mode: false
+      register: discovered_pwquality_snippets
+
+    - name: "MEDIUM | RHEL-08-020300 | PATCH | RHEL 8 must prevent the use of dictionary words for passwords. | Remove dictcheck from configuration snippets"
+      ansible.builtin.lineinfile:
+        path: "{{ item.path }}"
+        regexp: '^\s*dictcheck\s*='
+        state: absent
+      loop: "{{ discovered_pwquality_snippets.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "MEDIUM | RHEL-08-020300 | PATCH | RHEL 8 must prevent the use of dictionary words for passwords. | Remove conflicting dictcheck assignments"
+      ansible.builtin.lineinfile:
+        path: /etc/security/pwquality.conf
+        regexp: '^(?!dictcheck = {{ rhel8stig_password_complexity_dictcheck | string | regex_escape }}$)\s*dictcheck\s*=.*$'
+        state: absent
+
+    - name: "MEDIUM | RHEL-08-020300 | PATCH | RHEL 8 must prevent the use of dictionary words for passwords. | Set dictcheck"
+      ansible.builtin.lineinfile:
+        path: /etc/security/pwquality.conf
+        create: true
+        regexp: '^#?\s*dictcheck'
+        line: "dictcheck = {{ rhel8stig_password_complexity_dictcheck }}"
+        owner: root
+        group: root
+        mode: 'u-x,go-wx'
 
 - name: "MEDIUM | RHEL-08-020310 | PATCH | RHEL 8 must enforce a delay of at least four seconds between logon prompts following a failed logon attempt."
   when: rhel8stig_020310
@@ -1626,24 +1670,25 @@
     - V-230384
     - umask
   block:
-    - name: "MEDIUM | RHEL-08-020352 | PATCH | RHEL 8 must set the umask value to 077 for all local interactive user accounts. | Find umask files"
+    - name: "MEDIUM | RHEL-08-020352 | AUDIT | RHEL 8 must set the umask value to 077 for all local interactive user accounts. | Find umask files"
       ansible.builtin.find:
         paths: "{{ item }}"
         patterns: '^\.'
-        contains: 'umask'
+        excludes: '^\.bash_history$'
+        contains: '^\s*umask\s'
         recurse: true
         hidden: true
         use_regex: true
+      check_mode: false
       register: discovered_interactive_user_files_umask
       loop: "{{ discovered_interactive_users_home.stdout_lines }}"
 
-    - name: "MEDIUM | RHEL-08-020352 | PATCH | RHEL 8 must set the umask value to 077 for all local interactive user accounts. | Remove umask param"
-      when: discovered_interactive_user_files_umask.stdout_lines is defined
+    - name: "MEDIUM | RHEL-08-020352 | PATCH | RHEL 8 must set the umask value to 077 for all local interactive user accounts. | Remove umask statements"
       ansible.builtin.lineinfile:
         path: "{{ item }}"
-        regexp: "umask\\s+(?!{{ rhel8stig_login_defaults_umask }})"
+        regexp: "^\\s*umask\\s+(?!0*{{ rhel8stig_login_defaults_umask | int }}\\s*$)"
         state: absent
-      loop: "{{ discovered_interactive_user_files_umask.stdout_lines }}"
+      loop: "{{ discovered_interactive_user_files_umask.results | map(attribute='files') | flatten | map(attribute='path') | unique }}"
 
 - name: "MEDIUM | RHEL-08-020353 | PATCH | RHEL 8 must define default permissions for logon and non-logon shells."
   when: rhel8stig_020353

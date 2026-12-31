@@ -37,11 +37,24 @@
     - grub
   block:
     - name: "LOW | RHEL-08-030601 | AUDIT | RHEL 8 must enable auditing of processes that start prior to the audit daemon. | Get GRUB_CMDLINE_LINUX settings"
-      ansible.builtin.command: grep -i cmdline /etc/default/grub | grep audit=1
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -E
+          - '^[[:blank:]]*GRUB_CMDLINE_LINUX=.*[[:blank:]"]audit=1([[:blank:]"]|$)'
+          - /etc/default/grub
       changed_when: false
       check_mode: false
-      failed_when: false
+      failed_when: discovered_audit_1_grub_cmdline_linux.rc not in [0, 1, 2]
       register: discovered_audit_1_grub_cmdline_linux
+
+    - name: "LOW | RHEL-08-030601 | PATCH | RHEL 8 must enable auditing of processes that start prior to the audit daemon. | Add audit=1 to GRUB_CMDLINE_LINUX in /etc/default/grub"
+      when: discovered_audit_1_grub_cmdline_linux.rc == 1
+      ansible.builtin.lineinfile:
+        path: /etc/default/grub
+        regexp: '^(\s*GRUB_CMDLINE_LINUX="(?![^"]*\baudit=1\b)[^"]*)(".*)$'
+        line: '\1 audit=1\2'
+        backrefs: true
 
     - name: "LOW | RHEL-08-030601 | PATCH | RHEL 8 must enable auditing of processes that start prior to the audit daemon. | Set audit to 1 as active"
       when: discovered_audit_1_grub_cmdline_linux.stdout | length < 1
@@ -91,14 +104,19 @@
     - SV-230470r1017261_rule
     - V-230470
     - usb
-  ansible.builtin.lineinfile:
-    path: /etc/usbguard/usbguard-daemon.conf
-    regexp: '^AuditBackend='
-    line: "AuditBackend=LinuxAudit"
-    create: true
-    owner: root
-    group: root
-    mode: 'u-x,go-rwx'
+  block:
+    - name: "LOW | RHEL-08-030603 | AUDIT | RHEL 8 must enable Linux audit logging for the USBGuard daemon. | Check for usbguard-daemon.conf"
+      ansible.builtin.stat:
+        path: /etc/usbguard/usbguard-daemon.conf
+      register: discovered_usbguard_daemon_conf
+
+    - name: "LOW | RHEL-08-030603 | PATCH | RHEL 8 must enable Linux audit logging for the USBGuard daemon. | Set AuditBackend"
+      when: discovered_usbguard_daemon_conf.stat.exists
+      ansible.builtin.lineinfile:
+        path: /etc/usbguard/usbguard-daemon.conf
+        regexp: '^\s*AuditBackend\s*='
+        line: AuditBackend=LinuxAudit
+      notify: Restart usbguard if running
 
 - name: "LOW | RHEL-08-030741 | PATCH | RHEL 8 must disable the chrony daemon from acting as a server."
   when:
@@ -113,6 +131,7 @@
     - SV-230485r1017269_rule
     - V-230485
     - chrony
+  notify: "Restart {{ rhel8stig_time_service }}"
   ansible.builtin.lineinfile:
     path: /etc/chrony.conf
     regexp: ^#?port
@@ -129,6 +148,7 @@
     - SV-230486r1017270_rule
     - V-230486
     - chrony
+  notify: "Restart {{ rhel8stig_time_service }}"
   ansible.builtin.lineinfile:
     path: /etc/chrony.conf
     regexp: ^#?cmdport
